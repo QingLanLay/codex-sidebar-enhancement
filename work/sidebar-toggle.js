@@ -1,241 +1,307 @@
 (() => {
   'use strict';
-  if (window.top !== window || /avatar-overlay|quick-chat|prewarm/.test(location.href)) return;
-  const KEY='__sidebarToggleProbe', VERSION='0.4.34.2', STORAGE='diy-sidebar-enhancement-v2', UI_LANGUAGE_KEY='diy-sidebar-ui-language';
-  if(window[KEY]?.version===VERSION)return;
-  const previousEnabled=window[KEY]?.enabled;
-  const previousActiveId=window[KEY]?.getActiveThreadId?.()||null;
-  const previousRunningIds=window[KEY]?.getObservedRunningIds?.()||window[KEY]?.getQuickbarState?.().visible.filter(item=>['active','loading','running'].includes(item.state)).map(item=>item.id)||[];
-  const previousVisibleIds=[...document.querySelectorAll('#diy-recent-conversations [data-recent-thread-id]')].map(node=>node.dataset.recentThreadId);
+  if(window.top!==window||/avatar-overlay|quick-chat|prewarm/.test(location.href))return;
+  const KEY='__sidebarToggleProbe',VERSION='0.4.57',UI_LANGUAGE_KEY='diy-sidebar-ui-language';
+  if(window[KEY]?.version===VERSION&&!window[KEY]?.disposed)return;
   window[KEY]?.dispose?.();
-  for(const selector of ['#diy-sidebar-toggle-probe','#diy-sidebar-compact-css','#diy-usage-settings','#diy-input-history','#diy-running-conversations','#diy-input-history-panel','#diy-input-history-expand'])for(const stale of document.querySelectorAll(selector))stale.remove();
-  let enabled=true, timer=null,quickBarEnabled=true,rightPanelEnabled=true,allowDismissedReturn=true,capacityRetryEnabled=true,capacityRetryTimer=null,usageHidden=false,historyCollapsed=false;
-  try{quickBarEnabled=localStorage.getItem('diy-quickbar-enabled')!=='off';rightPanelEnabled=localStorage.getItem('diy-rightpanel-enabled')!=='off';allowDismissedReturn=localStorage.getItem('diy-dismissed-recent-return-on-update')!=='off';capacityRetryEnabled=localStorage.getItem('diy-capacity-auto-retry')!=='off';usageHidden=localStorage.getItem('diy-usage-hidden')==='on';historyCollapsed=localStorage.getItem('diy-history-panel-collapsed')==='on';if(!localStorage.getItem('diy-input-history-right-panel-migrated')){rightPanelEnabled=true;localStorage.setItem('diy-rightpanel-enabled','on');localStorage.setItem('diy-input-history-right-panel-migrated','1');}}catch{}
-  let uiLanguagePreference='auto';try{const saved=localStorage.getItem(UI_LANGUAGE_KEY);if(['auto','zh','en'].includes(saved))uiLanguagePreference=saved;}catch{}
-  function detectUiLanguage(){if(uiLanguagePreference==='zh'||uiLanguagePreference==='en')return uiLanguagePreference;const nativeLabels=[...document.querySelectorAll('#app-shell-sidebar [data-app-action-sidebar-section-toggle]')].map(el=>(el.textContent||'').trim());if(nativeLabels.some(label=>label==='置顶'))return'zh';if(nativeLabels.some(label=>/^Pinned$/i.test(label)))return'en';const locale=(document.documentElement.lang||navigator.language||navigator.userLanguage||'zh-CN').toLowerCase();return locale.startsWith('zh')?'zh':'en';}
-  let uiLanguage=detectUiLanguage(),settingsFormRefresh=null;
-  const englishText={
-    '已开启':'Enabled','个项目':'projects','最近活动排序':'sorted by recent activity','设置':'Settings','侧栏增强设置':'Sidebar Enhancement Settings','项目排序 ':'Project sorting ','快捷栏 ':'Quick bar ','右侧栏 ':'History panel ','容量自动继续 ':'Auto-retry capacity errors ','开':'On','关':'Off',
-    '项目按最近主动使用排序':'Sort projects by recent conversation activity','输入框下方快捷会话栏':'Session quick bar below the composer','右侧当前会话历史提问':'Current conversation history panel','移除的会话再次活动后回到快捷栏':'Restore removed sessions when they become active again','失败会话每 10 秒自动重试':'Retry failed sessions every 10 seconds','界面语言':'Interface language','跟随 Codex':'Follow Codex','简体中文':'Chinese (Simplified)',
-    '额度接口地址':'Usage API URL','额度密钥':'Usage API key','额度密钥已保存，留空保持不变':'Usage key saved; leave blank to keep it','输入额度密钥':'Enter usage API key','开关即时保存；额度地址和密钥仅保存在本机。':'Toggles save immediately. The usage URL and key are stored locally only.','保存额度设置':'Save usage settings','恢复已移除会话':'Restore removed sessions','关闭':'Close','已恢复全部手动移除的会话。':'All manually removed sessions have been restored.','请输入有效的 HTTP 或 HTTPS 地址。':'Enter a valid HTTP or HTTPS URL.','请输入密钥。':'Enter the API key.','正在保存并刷新…':'Saving and refreshing…',
-    '快捷会话':'Session quick bar',' · 正在运行':' · Running',' · 已完成 · 已查看':' · Completed · Viewed',' · 已完成 · 未查看':' · Completed · Not viewed',' · 当前活动会话':' · Current active session','正在运行':'Running',
-    ' 剩余 ':' Remaining ','额度 ':'Quota ','账号共享剩余额度（非现金余额）':'Shared account usage remaining (not a cash balance)','当前额度：':'Current quota: ','剩余：':'Remaining: ','重置：':'Resets: ','点击切换下一项':'Click to switch to the next quota','刷新失败，当前为上次数据':'Refresh failed; showing the last available data','每 30 秒刷新':'Refreshes every 30 seconds','额度已隐藏 · 点击显示':'Usage hidden · Click to show','额度隐藏 · 点击显示':'Usage hidden · Click to show','点击显示额度；按住 Shift 点击可切换额度项':'Click to show usage; Shift-click to switch quota','额度未配置':'Usage not configured','额度接口尚未配置':'Usage API is not configured','额度暂不可用':'Usage temporarily unavailable','额度显示中，点击隐藏':'Usage visible · Click to hide','点击隐藏额度；按住 Shift 点击切换额度项':'Click to hide usage; Shift-click to switch quota',
-    '当前会话历史提问':'Current conversation history','当前会话 · ':'Current conversation · ','当前会话 · 历史提问':'Current conversation · History','收起历史提问栏':'Collapse history panel','展开历史提问栏':'Expand history panel','历史':'History','展开右侧历史提问':'Open conversation history','当前会话 · 正在读取历史…':'Current conversation · Loading history…','当前会话 · 暂无历史提问':'Current conversation · No history yet','正在读取当前会话历史…':'Loading conversation history…','当前会话暂无历史提问':'No questions in this conversation yet',' 条历史提问':' questions','定位历史提问：':'Go to question:','单击定位当前会话中的这条提问；拖到输入框可引用提问和 Codex 回复':'Click to jump to this question; drag to the composer to quote the question and Codex reply','当前':'Current','你':'You','暂无可预览的用户输入':'No user input preview available','等待回复…':'Waiting for reply…','拖拽调整右侧会话栏宽度':'Drag to resize the history panel',
-    '新建项目会话':'New project conversation','从快捷栏移除':'Remove from quick bar','无法打开该项目的新会话，请从原生项目栏创建。':'Could not open a new conversation for this project. Create it from the native project list.','请先在左侧加载该会话，再使用原版右键菜单':'Load this conversation in the sidebar first, then use the native context menu.','最近项目':'Recent projects','请先展开项目所在分区':'Expand the project section first.','当前客户端导航接口不可用，请从原生侧栏打开会话。':'The client navigation API is unavailable. Open the conversation from the native sidebar.','已关闭 · 原生显示已恢复':'Disabled · Native layout restored','输出内容':'Output content'
-  };
-  Object.assign(englishText,{'打开会话':'Open conversation','空闲':'Idle','状态未读取':'Status unavailable','运行失败':'Failed','运行已中断':'Interrupted','更多':'More','更多会话':'More conversations','搜索会话或项目':'Search conversations or projects','再显示 50 条':'Show 50 more','没有匹配的会话':'No matching conversations','按主动使用排序；后台运行不会改变顺序':'Sorted by active use; background work does not reorder projects','打开最近使用的会话':'Open the last-used conversation','展开项目会话':'Expand project conversations','收起项目会话':'Collapse project conversations','暂无会话；点击项目名称新建':'No conversations; click the project name to create one'});
-  const L=text=>uiLanguage==='en'?(englishText[text]||text):text;
-  // BEGIN UX MODEL - pure functions, shared by the targeted regression tests.
-  function quickbarGroup(item){return item.running?0:item.completed&&!item.viewed?1:item.failed?2:item.unknown?4:3;}
-  function planQuickbar(items,previousOrder,activeId,limit=12){
-    const byId=new Map(items.map(item=>[item.id,item]));
-    const prior=[...new Set(previousOrder)].filter(id=>byId.has(id)),rank=new Map(prior.map((id,index)=>[id,index]));
-    const newcomers=items.filter(item=>!rank.has(item.id)).sort((a,b)=>(b.lastUsed||0)-(a.lastUsed||0)||String(a.id).localeCompare(String(b.id)));
-    const base=[...prior,...newcomers.map(item=>item.id)],baseRank=new Map(base.map((id,index)=>[id,index]));
-    const ordered=base.map(id=>byId.get(id)).sort((a,b)=>quickbarGroup(a)-quickbarGroup(b)||baseRank.get(a.id)-baseRank.get(b.id));
-    const priority=items.slice().sort((a,b)=>quickbarGroup(a)-quickbarGroup(b)||(b.lastUsed||0)-(a.lastUsed||0)||baseRank.get(a.id)-baseRank.get(b.id));
-    const active=byId.get(activeId),selected=new Set((active?[active,...priority.filter(item=>item.id!==activeId)]:priority).slice(0,limit).map(item=>item.id));
-    return {order:ordered.map(item=>item.id),visible:ordered.filter(item=>selected.has(item.id)),overflow:ordered.filter(item=>!selected.has(item.id))};
-  }
-  function deriveRecentProjects(catalog,source,usage,limit=5){
-    const threads=new Map(source.map(item=>[item.id,item]));
-    return catalog.map(project=>{
-      const record=usage.projects[project.id];if(!record?.usedAt)return null;
-      const projectThreads=source.filter(item=>item.projectId===project.id).sort((a,b)=>(usage.threads[b.id]?.usedAt||b.lastUsed||b.createdAt||0)-(usage.threads[a.id]?.usedAt||a.lastUsed||a.createdAt||0));
-      const chosen=threads.get(record.threadId),threadId=chosen?.projectId===project.id?chosen.id:projectThreads[0]?.id;
-      return {...project,lastUsed:record.usedAt,threadId};
-    }).filter(Boolean).sort((a,b)=>b.lastUsed-a.lastUsed||String(a.id).localeCompare(String(b.id))).slice(0,limit);
-  }
-  function runtimeStateFromCache(conversation,summary,execution){
-    if(execution?.inProgress===true||conversation?.threadGoal?.status==='active')return 'active';
-    const type=summary?.threadRuntimeStatus?.type||conversation?.threadRuntimeStatus?.type;
-    if(type==='idle'){const turn=conversation?.turns?.at(-1);if(turn?.status==='interrupted')return 'interrupted';if(turn?.status==='failed'||turn?.status==='error'||(turn?.error&&turn?.status!=='completed'))return 'error';}
-    return type;
-  }
-  // END UX MODEL
-  const USAGE_STATE_KEY='diy-active-usage-v1',QUICK_ORDER_KEY='diy-quickbar-order-v1';
-  let usageState={seeded:false,projects:{},threads:{},userTurns:{}};
-  try{const saved=JSON.parse(localStorage.getItem(USAGE_STATE_KEY)||'null');if(saved&&saved.projects&&saved.threads){usageState={seeded:!!saved.seeded,projects:saved.projects,threads:saved.threads,userTurns:saved.userTurns||{}};}}catch{}
-  let observedSelection=previousActiveId;
-  function persistUsage(){try{const entries=Object.entries(usageState.threads).sort((a,b)=>(b[1].usedAt||0)-(a[1].usedAt||0));if(entries.length>2000){usageState.threads=Object.fromEntries(entries.slice(0,2000));usageState.userTurns=Object.fromEntries(Object.entries(usageState.userTurns).filter(([id])=>usageState.threads[id]));}localStorage.setItem(USAGE_STATE_KEY,JSON.stringify(usageState));}catch{}}
-  function seedUsage(source,catalog){
-    if(usageState.seeded||window.__diySidebarSnapshotReady!==true)return;
-    const valid=new Set(catalog.map(p=>p.id));
-    for(const item of source){const time=item.lastUsed||item.createdAt||0;if(!time)continue;usageState.threads[item.id]={usedAt:time,projectId:item.projectId||null};if(valid.has(item.projectId)&&time>(usageState.projects[item.projectId]?.usedAt||0))usageState.projects[item.projectId]={usedAt:time,threadId:item.id};}
-    usageState.seeded=true;persistUsage();
-  }
-  function recordActiveUse(item,time=Date.now()){
-    if(!item)return;
-    if(item.id&&time>(usageState.threads[item.id]?.usedAt||0))usageState.threads[item.id]={usedAt:time,projectId:item.projectId||null};
-    if(item.projectId&&time>(usageState.projects[item.projectId]?.usedAt||0))usageState.projects[item.projectId]={usedAt:time,threadId:item.id||usageState.projects[item.projectId]?.threadId||null};
-    persistUsage();projectSignature='';scheduleUIRefresh();scheduleProjectApply();
-  }
-  function observeActiveUse(source,activeId){
-    const item=source.find(item=>item.id===activeId);
-    if(activeId&&activeId!==observedSelection&&item){observedSelection=activeId;if(document.visibilityState==='visible'&&document.hasFocus()){recordActiveUse(item);markCompletedViewed(activeId);}}
-    const history=window.__diyInputHistoryThreadId===activeId?window.__diyInputHistory||[]:[],turn=history.at(-1);
-    if(turn&&usageState.userTurns[activeId]!==turn.id){usageState.userTurns[activeId]=turn.id;recordActiveUse(item,Number(turn.time)||Date.now());}
-  }
-  function onUserSidebarAction(event){
-    const row=event.target.closest?.('[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id]');
-    if(row){const nativeId=row.getAttribute('data-app-action-sidebar-thread-id')?.replace(/^local:/,''),id=[...recentThreadAliases].find(([,alias])=>alias.clientThreadId===nativeId)?.[0]||nativeId;recordActiveUse((window.__diySidebarRecent||[]).find(item=>item.id===id)||recentDrafts.get(id)?.item);return;}
-    const header=event.target.closest?.('[data-app-action-sidebar-project-row]');if(header)recordActiveUse({projectId:header.getAttribute('data-app-action-sidebar-project-id')});
-  }
-  function onUsageStorage(event){if(event.key!==USAGE_STATE_KEY||!event.newValue)return;try{const saved=JSON.parse(event.newValue);if(saved.projects&&saved.threads){usageState=saved;projectSignature='';scheduleUIRefresh();}}catch{}}
-  document.addEventListener('click',onUserSidebarAction,true);window.addEventListener('storage',onUsageStorage);
+  for(const id of ['diy-sidebar-toggle-probe','diy-input-history','diy-input-history-panel','diy-input-history-expand','diy-recent-projects','diy-usage-settings','diy-quickbar-dock','diy-global-skills'])document.getElementById(id)?.remove();
+  // Release obsolete renderer snapshots, not the native data or files on disk.
+  for(const key of ['__diySidebarSnapshotReady','__diySidebarProjects','__diySidebarTimes','__diySidebarRecent','__diySidebarRecentProjects','__diyInputHistoryThreadId','__diyInputHistory'])delete window[key];
+  let nativeClient=null,nativeUnsubscribe=null,disposed=false,runtimeConnecting=false,uiRefreshTimer=null;
+  const cleanups=[],timers=new Set(),performanceStats={uiRefreshes:0,anchorMoves:0,quickbarPaints:0,favoritePaints:0};
+  const listen=(target,name,fn,options)=>{target.addEventListener(name,fn,options);cleanups.push(()=>target.removeEventListener(name,fn,options));};
+  function later(fn,ms){const id=setTimeout(()=>{timers.delete(id);if(!disposed)fn();},ms);timers.add(id);return id;}
+  function stored(key,fallback=null){try{return localStorage.getItem(key)??fallback;}catch{return fallback;}}
+  function save(key,value){try{localStorage.setItem(key,value);}catch{}}
+  let quickBarEnabled=stored('diy-quickbar-enabled')!=='off',allowDismissedReturn=stored('diy-dismissed-recent-return-on-update')!=='off',usageHidden=stored('diy-usage-hidden')==='on';
+  let uiLanguagePreference=stored(UI_LANGUAGE_KEY,'auto'),settingsFormRefresh=null;
+  function detectUiLanguage(){if(['zh','en'].includes(uiLanguagePreference))return uiLanguagePreference;return (document.documentElement.lang||navigator.language||'zh-CN').toLowerCase().startsWith('zh')?'zh':'en';}
+  let uiLanguage=detectUiLanguage();
 
-  try{enabled=typeof previousEnabled==='boolean'?previousEnabled:localStorage.getItem(STORAGE)!=='off';}catch{}
-  const performanceStats={applyCalls:0,uiRefreshes:0,anchorMoves:0,retryScans:0};
-  const pluginSelector='#diy-quickbar-dock,#diy-recent-conversations,#diy-recent-projects,#diy-sidebar-toggle-probe,#diy-usage-settings,#diy-input-history-panel,#diy-input-history-expand,#diy-usage-box';
-  function pluginMutation(record){
-    const own=node=>{const el=node?.nodeType===1?node:node?.parentElement;return !!el?.closest?.(pluginSelector);};
-    if(own(record.target))return true;
-    const changed=[...record.addedNodes,...record.removedNodes];
-    return record.type==='childList'&&changed.length>0&&changed.every(own);
+  const englishText={
+    "已开启": "Enabled",
+    "个项目": "projects",
+    "设置": "Settings",
+    "侧栏增强设置": "Sidebar Enhancement Settings",
+    "快捷栏 ": "Quick bar ",
+    "右侧栏 ": "History panel ",
+    "容量自动继续 ": "Auto-retry capacity errors ",
+    "开": "On",
+    "关": "Off",
+    "项目按最近主动使用排序": "Sort projects by recent conversation activity",
+    "输入框下方快捷会话栏": "Session quick bar below the composer",
+    "移除的会话有新任务后回到快捷栏": "Restore removed sessions when a new task starts",
+    "界面语言": "Interface language",
+    "跟随 Codex": "Follow Codex",
+    "简体中文": "Chinese (Simplified)",
+    "额度接口地址": "Usage API URL",
+    "额度密钥": "Usage API key",
+    "额度密钥已保存，留空保持不变": "Usage key saved; leave blank to keep it",
+    "输入额度密钥": "Enter usage API key",
+    "开关即时保存；额度地址和密钥仅保存在本机。": "Toggles save immediately. The usage URL and key are stored locally only.",
+    "保存额度设置": "Save usage settings",
+    "手动隐藏运行项目": "Manually hide running session",
+    "恢复已移除或隐藏的会话": "Restore removed or hidden sessions",
+    "关闭": "Close",
+    "已恢复手动移除和隐藏的会话。": "Manually removed and hidden sessions have been restored.",
+    "请输入有效的 HTTP 或 HTTPS 地址。": "Enter a valid HTTP or HTTPS URL.",
+    "请输入密钥。": "Enter the API key.",
+    "正在保存并刷新…": "Saving and refreshing…",
+    "快捷会话": "Session quick bar",
+    " · 正在运行": " · Running",
+    " · 已完成 · 已查看": " · Completed · Viewed",
+    " · 已完成 · 未查看": " · Completed · Not viewed",
+    " · 当前活动会话": " · Current active session",
+    "等待处理": "Needs attention",
+    "正在运行": "Running",
+    "关闭前运行中 · 等待状态同步": "Previously running · Waiting for status sync",
+    "已用 ": "Used ",
+    "点击显示额度": "Click to show usage",
+    "点击隐藏额度": "Click to hide usage",
+    " 剩余 ": " Remaining ",
+    "额度 ": "Quota ",
+    "账号共享剩余额度（非现金余额）": "Shared account usage remaining (not a cash balance)",
+    "当前额度：": "Current quota: ",
+    "剩余：": "Remaining: ",
+    "重置：": "Resets: ",
+    "点击切换下一项": "Click to switch to the next quota",
+    "刷新失败，当前为上次数据": "Refresh failed; showing the last available data",
+    "每 30 秒刷新": "Refreshes every 30 seconds",
+    "额度已隐藏 · 点击显示": "Usage hidden · Click to show",
+    "额度隐藏 · 点击显示": "Usage hidden · Click to show",
+    "点击显示额度；按住 Shift 点击可切换额度项": "Click to show usage; Shift-click to switch quota",
+    "额度未配置": "Usage not configured",
+    "额度接口尚未配置": "Usage API is not configured",
+    "额度暂不可用": "Usage temporarily unavailable",
+    "额度显示中，点击隐藏": "Usage visible · Click to hide",
+    "点击隐藏额度；按住 Shift 点击切换额度项": "Click to hide usage; Shift-click to switch quota",
+    "当前会话 · ": "Current conversation · ",
+    "单击定位当前会话中的这条提问；拖到输入框可引用提问和 Codex 回复": "Click to jump to this question; drag to the composer to quote the question and Codex reply",
+    "当前": "Current",
+    "你": "You",
+    "暂无可预览的用户输入": "No user input preview available",
+    "等待回复…": "Waiting for reply…",
+    "拖拽调整右侧会话栏宽度": "Drag to resize the history panel",
+    "新建项目会话": "New project conversation",
+    "从快捷栏移除": "Remove from quick bar",
+    "无法打开该项目的新会话，请从原生项目栏创建。": "Could not open a new conversation for this project. Create it from the native project list.",
+    "请先在左侧加载该会话，再使用原版右键菜单": "Load this conversation in the sidebar first, then use the native context menu.",
+    "请先展开项目所在分区": "Expand the project section first.",
+    "当前客户端导航接口不可用，请从原生侧栏打开会话。": "The client navigation API is unavailable. Open the conversation from the native sidebar.",
+    "已关闭 · 原生显示已恢复": "Disabled · Native layout restored",
+    "输出内容": "Output content",
+    "打开会话": "Open conversation",
+    "空闲": "Idle",
+    "状态未读取": "Status unavailable",
+    "运行失败": "Failed",
+    "运行已中断": "Interrupted",
+    "更多": "More",
+    "更多会话": "More conversations",
+    "搜索会话或项目": "Search conversations or projects",
+    "再显示 50 条": "Show 50 more",
+    "没有匹配的会话": "No matching conversations",
+    "按主动使用排序；后台运行不会改变顺序": "Sorted by active use; background work does not reorder projects",
+    "打开最近使用的会话": "Open the last-used conversation",
+    "展开项目会话": "Expand project conversations",
+    "收起项目会话": "Collapse project conversations",
+    "暂无会话；点击项目名称新建": "No conversations; click the project name to create one"
+  };
+  const L=text=>uiLanguage==='en'?(englishText[text]||text):text;
+
+  Object.assign(englishText,{'每 60 秒刷新':'Refreshes every 60 seconds','没有匹配的 Skill':'No matching skills','收藏 Skill':'Favorite Skills','隐藏':'Hide','显示':'Show','隐藏收藏 Skill':'Hide favorite Skills','显示收藏 Skill':'Show favorite Skills','管理收藏':'Manage favorites','已收藏':'Favorites','全部 Skill':'All Skills','收藏数量不限':'Unlimited favorites','还没有收藏，点击“管理收藏”添加':'No favorites yet. Use Manage favorites to add some.','添加到当前会话':'Add to current chat','已加入输入框，未发送':'Added to the composer, not sent','请选择一个可输入的会话':'Open an editable chat first','搜索 Skill 名称或说明':'Search skill names or descriptions','取消收藏':'Remove favorite','收藏':'Favorite','只保留快捷栏、额度、Skill 和后台恢复':'Quick bar, quota, skills and background recovery only'});
+
+  // BEGIN UX MODEL
+
+  function hasPendingComposerRequest(requests){
+    return Array.isArray(requests)&&requests.some(request=>request&&request.completed!==true&&
+      !['completed','resolved','answered','approved','denied','rejected','cancelled','canceled','dismissed'].includes(request.status)&&
+      (['item/tool/requestUserInput','item/tool/requestOptionPicker','item/commandExecution/requestApproval',
+        'item/fileChange/requestApproval','item/permissions/requestApproval','mcpServer/elicitation/request'].includes(request.method)||
+        request.method==='item/tool/call'&&['request_option_picker','request_onboarding_input'].includes(request.params?.tool)));
   }
-  let projectApplyTimer=null;
-  function scheduleProjectApply(){if(!enabled||projectApplyTimer!==null)return;projectApplyTimer=setTimeout(()=>{projectApplyTimer=null;if(!disposed)apply();},200);}
-  const styles=new Map(), expanded=new Set(), nativeStates=new Map(), buttons=new Map();
-  let stats={projects:0,compact:0};
-  let observer=null, applying=false;
-  const requestedAll=new WeakSet();
-  const compactCSS=document.createElement('style');compactCSS.id='diy-sidebar-compact-css';
-  compactCSS.textContent='';
-  document.head.append(compactCSS);
-  function observe(){const root=document.getElementById('app-shell-sidebar');if(root)observer?.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-expanded','data-app-action-sidebar-project-collapsed','data-app-action-sidebar-thread-title']});}
-  function clearMarkers(){for(const n of document.querySelectorAll('[data-diy-latest],[data-diy-show-all],[data-diy-project-open]')){n.removeAttribute('data-diy-latest');n.removeAttribute('data-diy-show-all');n.removeAttribute('data-diy-project-open');}}
+  function isSubagentConversation(chat){
+    return chat?.threadSource==='subagent'||chat?.thread_source==='subagent'||!!chat?.source?.subAgent||!!chat?.source?.subagent;
+  }
+  function indexMainConversations(conversations){
+    const mains=conversations.filter(chat=>chat?.id&&!isSubagentConversation(chat)),cache=new Map(mains.map(chat=>[chat.id,chat]));
+    // A subagent may share its parent's sessionId; it must never replace that parent.
+    for(const chat of mains)if(typeof chat.sessionId==='string'&&chat.sessionId&&!cache.has(chat.sessionId))cache.set(chat.sessionId,chat);
+    return cache;
+  }
+  function resolveMainThreadId(id,conversations){
+    const byId=new Map(conversations.filter(chat=>chat?.id).map(chat=>[chat.id,chat])),mains=indexMainConversations(conversations),seen=new Set();
+    let key=id;
+    while(key&&!seen.has(key)){
+      seen.add(key);const chat=byId.get(key)||mains.get(key);if(!chat)return key;
+      if(!isSubagentConversation(chat))return chat.id;
+      const root=mains.get(chat.sessionId);if(root)return root.id;
+      const spawn=chat.source?.subAgent?.thread_spawn||chat.source?.subagent?.thread_spawn;
+      const parent=chat.parentThreadId||spawn?.parent_thread_id;
+      key=parent&&byId.has(parent)?parent:chat.sessionId&&chat.sessionId!==chat.id?chat.sessionId:parent;
+    }
+    return null;
+  }
+  function sidebarRowThreadId(id,href,conversations){
+    // Native rows can retain a client-new-thread ID after the cache switches to the formal ID.
+    let key=id;const match=typeof href==='string'&&href.match(/^\/local\/([^/?#]+)/);
+    if(match)try{key=decodeURIComponent(match[1]);}catch{}
+    const mainId=resolveMainThreadId(key,conversations)||key;
+    return indexMainConversations(conversations).get(mainId)?.sessionId||mainId;
+  }
+  function isCodexBuiltinSkill(skill){
+    if(skill?.scope==='system')return true;
+    const pluginId=String(skill?.pluginId||'').toLowerCase(),skillPath=String(skill?.path||'').replace(/\\/g,'/').toLowerCase();
+    return /@openai-(?:bundled|primary-runtime)$/.test(pluginId)||/(?:^|\/)skills\/\.system(?:\/|$)/.test(skillPath)||/(?:^|\/)plugins\/cache\/openai-(?:bundled|primary-runtime)(?:\/|$)/.test(skillPath);
+  }
+  function normalizeGlobalSkills(response){
+    const catalog=new Map();
+    for(const entry of Array.isArray(response?.data)?response.data:[]){
+      for(const skill of Array.isArray(entry?.skills)?entry.skills:[]){
+        if(!skill||isCodexBuiltinSkill(skill)||skill.enabled===false||skill.scope==='repo'||typeof skill.name!=='string'||!skill.name.trim()||typeof skill.path!=='string'||!skill.path.trim())continue;
+        const name=skill.name.trim(),scope=skill.scope||'user',pluginId=skill.pluginId||'',id=(pluginId||scope)+'::'+name,info=skill.interface||{};
+        if(catalog.has(id))continue;
+        catalog.set(id,{id,name,path:skill.path,scope,pluginId,displayName:info.displayName||name,description:info.shortDescription||skill.shortDescription||skill.short_description||skill.description||'',iconSmall:info.iconSmall||'',brandColor:info.brandColor||''});
+      }
+    }
+    return [...catalog.values()].sort((a,b)=>a.displayName.localeCompare(b.displayName,'zh-CN')||a.id.localeCompare(b.id));
+  }
+
+  function normalizeSkillPins(value){return Array.isArray(value)?[...new Set(value.filter(id=>typeof id==='string'&&id.trim()))]:[];}
+  function selectFavoriteSkills(skills,pins){const byId=new Map(skills.map(skill=>[skill.id,skill]));return normalizeSkillPins(pins).flatMap(id=>byId.has(id)?[byId.get(id)]:[]);}
+  function toggleSkillPin(pins,id,skills){const next=normalizeSkillPins(pins);return next.includes(id)?next.filter(key=>key!==id):skills.some(skill=>skill.id===id)?[...next,id]:next;}
+
+  // BEGIN NATIVE ACTIVITY MODEL
+  function nativeActivityTime(value){const time=Number(value)||0;return time>0&&time<1e12?time*1000:time;}
+  function projectNativeActivity(items,metadata,activeId,knownAliases=new Map()){
+    const details=new Map((metadata||[]).map(item=>[item.id,item])),aliases=new Map(knownAliases),seen=new Set(),cards=[];
+    for(const item of items||[]){const entry=item?.threadEntry;if(entry?.kind==='local'&&entry.conversationId)aliases.set(entry.key?.replace(/^local:/,''),entry.conversationId);}
+    for(const item of items||[]){
+      const entry=item?.threadEntry;if(item?.kind!=='task'||entry?.kind!=='local'||isSubagentConversation(entry.summary))continue;
+      const nativeId=entry.key?.replace(/^local:/,''),id=entry.conversationId||entry.summary?.conversationId||aliases.get(nativeId)||nativeId;
+      if(!id||seen.has(id))continue;seen.add(id);
+      const summary=entry.summary||{},detail=details.get(id)||{},attention=item.attentionState||'idle',running=attention==='active',unread=attention==='unread',unknown=attention==='unknown',needsAttention=!unknown&&!['active','unread','idle'].includes(attention);
+      const failed=!running&&summary.threadRuntimeStatus?.type==='error',state=running?'active':failed?'error':unknown?'unknown':needsAttention?'needsAttention':unread?'unread':'idle';
+      cards.push({...detail,id,nativeId,nativeKey:entry.key,nativeAttention:attention,nativeSection:item.nativeSection||'recent',
+        title:entry.catalogTitle||summary.title||detail.title||'新建会话',project:item.projectGroup?.label||detail.project||'未分类',projectId:item.projectGroup?.projectId||detail.projectId||null,
+        state,running,needsAttention,failed,unknown,restoring:false,completed:!running&&!failed&&!unknown,viewed:!unread&&!needsAttention&&!unknown,active:id===activeId||nativeId===activeId,
+        taskUsedAt:nativeActivityTime(summary.recencyAt),lastUsed:nativeActivityTime(summary.recencyAt||summary.updatedAt),nativeActivityAt:nativeActivityTime(summary.recencyAt)});
+    }
+    return cards;
+  }
+  function nativeActivityCatalogEntry(item){
+    const entry=item?.threadEntry;if(item?.kind!=='task'||entry?.kind!=='local'||isSubagentConversation(entry.summary))return null;
+    const summary=entry.summary||{};
+    // Cache identities/display metadata only, never runtime, unread or completion state.
+    return {kind:'task',nativeSection:'recent',threadEntry:{kind:'local',key:entry.key,conversationId:entry.conversationId||summary.conversationId||null,catalogTitle:entry.catalogTitle||summary.title||'',
+      summary:{conversationId:entry.conversationId||summary.conversationId||null,recencyAt:summary.recencyAt||0,updatedAt:summary.updatedAt||0,createdAt:summary.createdAt||0,threadSource:summary.threadSource||'user',parentThreadId:summary.parentThreadId||null}},
+      projectGroup:item.projectGroup?{projectId:item.projectGroup.projectId,label:item.projectGroup.label}:null};
+  }
+  function nativeActivityTaskItems(records){
+    // The activity view renders record.item. The outer attentionState is a different
+    // lifecycle signal and may remain active after item.attentionState becomes idle/unread.
+    return (records||[]).flatMap(record=>record?.item?.kind==='task'&&typeof record.item.attentionState==='string'?[record.item]:[]);
+  }
+  function refreshNativeActivityCatalog(catalog,records){
+    const liveById=new Map();
+    for(const item of nativeActivityTaskItems(records)){
+      const entry=item.threadEntry;if(entry?.kind!=='local')continue;
+      for(const id of [entry.key,entry.conversationId,entry.summary?.conversationId])if(id)liveById.set(id,item);
+    }
+    return (catalog||[]).flatMap(item=>{
+      const entry=item.threadEntry,live=liveById.get(entry.conversationId)||liveById.get(entry.key)||liveById.get(entry.summary?.conversationId);
+      if(!live){const metadata=nativeActivityCatalogEntry(item);return metadata?[{...metadata,nativeSection:item.nativeSection,attentionState:'unknown'}]:[];}
+      if(live.threadEntry.summary?.archived===true)return [];
+      return [{...item,...live,nativeSection:item.nativeSection||live.nativeSection,threadEntry:{...entry,...live.threadEntry,
+        catalogTitle:live.threadEntry.catalogTitle||live.threadEntry.summary?.title||entry.catalogTitle},projectGroup:live.projectGroup||item.projectGroup}];
+    });
+  }
+  function canRemoveQuickItem(item){return !!item?.id&&!item.running;}
+  function nativeActivityOrderGroup(card){
+    return card.running?0:card.nativeAttention==='unread'?1:card.completed&&card.viewed?2:3;
+  }
+  function orderNativeActivityCards(cards){return cards.slice();}
+  function limitNativeActivityCards(cards,limit=20){return cards.slice(0,limit);}
+  function limitNativeActivityItems(items,limit=20){
+    const seen=new Set();return items.filter(item=>{const entry=item.threadEntry,key=entry?.conversationId||entry?.key;if(!key||seen.has(key))return false;seen.add(key);return true;}).slice(0,limit);
+  }
+  function selectNativePriorityItems(records,keys,limit=20){
+    const byKey=new Map();for(const item of nativeActivityTaskItems(records)){
+      const entry=item.threadEntry;if(entry?.kind!=='local')continue;
+      for(const key of [entry.key,entry.conversationId&&'local:'+entry.conversationId,entry.summary?.conversationId&&'local:'+entry.summary.conversationId])if(key)byKey.set(key,item);
+    }
+    return limitNativeActivityItems(keys.map(key=>byKey.get(key)).filter(Boolean),limit);
+  }
+  // END NATIVE ACTIVITY MODEL
+
+  // END UX MODEL
 
   const props=(element,predicate)=>{
-    let f=element?.[Object.keys(element).find(k=>k.startsWith('__reactFiber'))];
-    for(let i=0;f&&i<45;f=f.return,i++)if(predicate(f.memoizedProps||{}))return f.memoizedProps;
+    let fiber=element?.[Object.keys(element).find(key=>key.startsWith('__reactFiber'))];
+    for(let i=0;fiber&&i<45;fiber=fiber.return,i++)if(predicate(fiber.memoizedProps||{}))return fiber.memoizedProps;
     return null;
   };
-  function style(el,key,value){
-    if(!el)return;
-    if(!styles.has(el))styles.set(el,new Map());
-    if(!styles.get(el).has(key))styles.get(el).set(key,[el.style.getPropertyValue(key),el.style.getPropertyPriority(key)]);
-    if(el.style.getPropertyValue(key)!==value)el.style.setProperty(key,value,'important');
+  const pluginSelector='#diy-quickbar-dock,#diy-usage-settings,#diy-global-skills,#diy-quick-actions';
+  function pluginMutation(record){
+    const own=node=>!!(node?.nodeType===1?node:node?.parentElement)?.closest?.(pluginSelector);
+    return own(record.target)||(record.type==='childList'&&record.addedNodes.length+record.removedNodes.length>0&&[...record.addedNodes,...record.removedNodes].every(own));
   }
-  function restore(){for(const [el,fields] of styles)for(const [k,[v,p]] of fields){if(v)el.style.setProperty(k,v,p);else el.style.removeProperty(k);}styles.clear();}
-  function rowItem(el,boundary){let n=el;while(n.parentElement&&n.parentElement!==boundary){if(n.parentElement.getAttribute('role')==='list')return n;n=n.parentElement;}return el;}
-  function stamp(row){
-    const id=row.getAttribute('data-app-action-sidebar-thread-id');
-    const p=props(row,p=>p.threadSummary)||props(row,p=>p.entry);
-    const s=p?.threadSummary||p?.entry?.task||{};
-    return Math.max(window.__diySidebarTimes?.[id]||0,Number(s.updatedAt)||0,Number(s.recencyAt)||0);
-  }
-  function apply(){
-    if(!enabled||applying)return;
-    performanceStats.applyCalls++;applying=true;observer?.disconnect();
-    try {
-    const projects=[];
-    for(const header of document.querySelectorAll('[data-app-action-sidebar-project-row]')){
-      const group=header.closest('div[data-sidebar-project-kind]');
-      if(!group)continue;
-      const id=header.getAttribute('data-app-action-sidebar-project-id');
-      const gp=props(header,p=>p.group?.projectId===id)?.group;
-      if(!nativeStates.has(id))nativeStates.set(id,{showAll:null});
-      const project={outer:rowItem(group,document.body),latest:usageState.projects[id]?.usedAt||0,id};
-      projects.push(project);
-    }
-    // 每个原生分区独立排序，非项目项保留相对槽位。
-    const parents=new Map();for(const p of projects){if(!parents.has(p.outer.parentElement))parents.set(p.outer.parentElement,[]);parents.get(p.outer.parentElement).push(p);}
-    for(const [parent,items] of parents){const slots=[...parent.children];const projectNodes=new Set(items.map(i=>i.outer));const indices=slots.map((n,i)=>projectNodes.has(n)?i:-1).filter(i=>i>=0);const sorted=items.sort((a,b)=>b.latest-a.latest);slots.forEach((n,i)=>style(n,'order',String(i)));sorted.forEach((p,i)=>style(p.outer,'order',String(indices[i])));}
-    for(const [id,b]of buttons)if(!projects.some(p=>p.id===id)){b.remove();buttons.delete(id);}
-    stats={projects:projects.length,compact:projects.filter(p=>!expanded.has(p.id)).length};
-    const text=`${L('已开启')} · ${stats.projects} ${L('个项目')} · ${L('最近活动排序')}`;if(status.textContent!==text)status.textContent=text;
-    for(const el of styles.keys())if(!el.isConnected)styles.delete(el);
-    } finally {applying=false;if(enabled)observe();}
-  }
-  const panel=document.createElement('div');panel.id='diy-sidebar-toggle-probe';panel.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;font:11px system-ui;';
-  const status=document.createElement('div');status.hidden=true;
-  const settingsButton=document.createElement('button');settingsButton.type='button';settingsButton.textContent=L('设置');settingsButton.style.cssText='padding:3px 7px;cursor:pointer;border:1px solid #64748b;border-radius:6px;background:#18212f;color:#fff;font:11px system-ui;';
-  panel.append(settingsButton);document.body.append(panel);
-  function updateSettingsButton(){settingsButton.title=L('侧栏增强设置')+'\n'+L('项目排序 ')+(enabled?L('开'):L('关'))+' · '+L('快捷栏 ')+(quickBarEnabled?L('开'):L('关'))+' · '+L('右侧栏 ')+(rightPanelEnabled?L('开'):L('关'))+' · '+L('失败自动重试 ')+(capacityRetryEnabled?L('开'):L('关'));}
-  const retryableErrorPattern=/(selected model is at capacity|try a different model|unexpected status\s*503|503\s+service unavailable|auth[_ -]?unavailable|no auth available|server[_ -]?error|service unavailable|model[^\n]{0,80}capacity|模型容量|服务不可用)/i;
-  const retryButtonPattern=/(^|\s)(继续(?:生成|运行)?|重试|再试一次|重新尝试|继续|retry|try again|continue|resume|retry request|try again now)(\s|$)/i;
-  let capacityRetryObserver=null,capacityRetryScanTimer=null,capacityRetryNextAt=0,capacityRetryLastClick=0,capacityRetrySignature='',capacityRetryAttempt=0;
-  function retryIsVisible(el){if(!el||el.hidden||el.getAttribute('aria-hidden')==='true')return false;try{if(typeof el.checkVisibility==='function')return el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});}catch{}const style=getComputedStyle(el),rect=el.getBoundingClientRect();return style.display!=='none'&&style.visibility!=='hidden'&&Number(style.opacity||1)>0&&rect.width>0&&rect.height>0;}
-  function retryMainSurface(){return mainContentSurface()||document.body;}
-  function retryButtonLabel(el){return [el.innerText,el.textContent,el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('data-testid')].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();}
-  function isRetryActionButton(el){if(el.closest('#diy-sidebar-toggle-probe,#diy-usage-settings,#diy-input-history,#diy-input-history-panel,#diy-recent-conversations,#diy-recent-projects'))return false;const text=(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim();const aria=(el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim();const meta=[aria,el.getAttribute('data-testid')||'',el.getAttribute('title')||''].join(' ');return retryButtonPattern.test(text)||retryButtonPattern.test(aria)||/\b(retry|try again|continue|resume|retry request|try again now)\b/i.test(meta);}
-  function findCapacityRetryButton(root){return [...root.querySelectorAll('button,[role="button"]')].find(el=>retryIsVisible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&isRetryActionButton(el));}
-  function activeRetryDraft(root){const row=document.querySelector('[data-app-action-sidebar-thread-active="true"]'),title=(row?.getAttribute('data-app-action-sidebar-thread-title')||'').replace(/\s+/g,' ').trim(),id=row?.getAttribute('data-app-action-sidebar-thread-id')||'';return {row,title,id,isErrorTitle:!!title&&retryableErrorPattern.test(title),isDraft:id.includes('client-new-thread')};}
-  function findNativeResumeAction(){const composer=visibleComposer();let element=composer?.parentElement;for(let depth=0;element&&depth<10;depth++,element=element.parentElement){const key=Object.keys(element).find(name=>name.startsWith('__reactFiber'));if(!key)continue;for(let fiber=element[key];fiber;fiber=fiber.return){const props=fiber.memoizedProps;if(typeof props?.onResume==='function'&&props.submitButtonMode==='stop'&&props.hasMessageContent===false&&props.isResumePending!==true)return props.onResume;}}return null;}
-  function capacityRetryTick(){
-    if(!capacityRetryEnabled||disposed)return;
-    performanceStats.retryScans++;
-    const root=retryMainSurface(),text=(root?.textContent||'').replace(/\s+/g,' '),draft=activeRetryDraft(root);
-    if(!retryableErrorPattern.test(text)&&!draft.isErrorTitle){capacityRetrySignature='';capacityRetryAttempt=0;capacityRetryNextAt=0;return;}
-    const button=findCapacityRetryButton(root),resume=draft.isErrorTitle?findNativeResumeAction():null;
-    if(!button&&!resume)return;
-    const active=draft.id||location.pathname;
-    const matched=draft.isErrorTitle?'active-title:'+draft.title:(text.match(/selected model is at capacity[^\n]{0,180}|unexpected status\s*503[^\n]{0,240}|503\s+service unavailable[^\n]{0,240}|auth[_ -]?unavailable[^\n]{0,180}|no auth available[^\n]{0,180}|server[_ -]?error[^\n]{0,180}|服务不可用[^\n]{0,120}|模型容量[^\n]{0,120}/i)?.[0]||'retryable-error');
-    const signature=active+'|'+matched.toLowerCase().slice(0,260);
-    const now=Date.now();
-    if(signature!==capacityRetrySignature){capacityRetrySignature=signature;capacityRetryAttempt=0;capacityRetryNextAt=now+350;}
-    if(now<capacityRetryNextAt||now-capacityRetryLastClick<2000)return;
-    capacityRetryLastClick=now;capacityRetryAttempt+=1;capacityRetryNextAt=now+10000;
-    try{if(button){button.focus({preventScroll:true});button.click();}else resume();}catch{try{if(button)button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));else resume();}catch{}}
-  }
-  function queueCapacityRetryScan(delay=1000){if(!capacityRetryEnabled||capacityRetryScanTimer!==null)return;capacityRetryScanTimer=setTimeout(()=>{capacityRetryScanTimer=null;capacityRetryTick();},delay);}
-  function setCapacityRetryEnabled(value){
-    capacityRetryEnabled=!!value;try{localStorage.setItem('diy-capacity-auto-retry',capacityRetryEnabled?'on':'off');}catch{}
-    if(capacityRetryTimer){clearInterval(capacityRetryTimer);capacityRetryTimer=null;}
-    if(capacityRetryScanTimer!==null){clearTimeout(capacityRetryScanTimer);capacityRetryScanTimer=null;}
-    if(capacityRetryObserver){capacityRetryObserver.disconnect();capacityRetryObserver=null;}
-    capacityRetrySignature='';capacityRetryAttempt=0;capacityRetryNextAt=0;
-    if(capacityRetryEnabled){
-      capacityRetryTimer=setInterval(capacityRetryTick,10000);
-      capacityRetryObserver=new MutationObserver(records=>{if(records.some(record=>!pluginMutation(record)))queueCapacityRetryScan();});
-      if(document.body)capacityRetryObserver.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','aria-disabled','hidden']});
-      queueCapacityRetryScan(250);
-    }
-    updateSettingsButton();
-  }
-  function setQuickBarEnabled(value){quickBarEnabled=!!value;try{localStorage.setItem('diy-quickbar-enabled',quickBarEnabled?'on':'off');}catch{}recentSignature='';updateSettingsButton();mountPanel();}
-  function setRightPanelEnabled(value){rightPanelEnabled=!!value;try{localStorage.setItem('diy-rightpanel-enabled',rightPanelEnabled?'on':'off');}catch{}historySignature='';updateSettingsButton();mountPanel();}
-  function setAllowDismissedReturn(value){allowDismissedReturn=!!value;try{localStorage.setItem('diy-dismissed-recent-return-on-update',allowDismissedReturn?'on':'off');}catch{}updateSettingsButton();}
-  compactCSS.textContent+='.diy-settings-checkbox{-webkit-appearance:none;appearance:none;box-sizing:border-box;flex:0 0 16px;width:16px;height:16px;margin:0;border:1px solid #7b8491;border-radius:3px;background:transparent;cursor:pointer;}.diy-settings-checkbox:checked{border-color:#3b82f6;background-color:#3b82f6;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M3 8l3 3 7-7%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E");background-position:center;background-repeat:no-repeat;background-size:12px 12px;}.diy-settings-checkbox:focus-visible{outline:2px solid #60a5fa;outline-offset:2px;}.diy-output-panel-right-bridge{overflow-x:visible!important;overflow-y:clip!important;}.diy-output-panel-right-portal{translate:var(--diy-output-panel-shift) 0!important;}';
-  function settingRow(label,checked){const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;';const text=document.createElement('span');text.textContent=L(label);text.style.cssText='min-width:0;flex:1 1 auto;overflow-wrap:anywhere;';const input=document.createElement('input');input.type='checkbox';input.className='diy-settings-checkbox';input.checked=checked;row.append(text,input);return {row,input,text};}
-  function settingSelectRow(label,value,options){const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;';const text=document.createElement('span');text.textContent=L(label);const select=document.createElement('select');select.style.cssText='max-width:145px;box-sizing:border-box;padding:4px 6px;background:#151515;color:#eee;border:1px solid #555;border-radius:5px;font:inherit;';for(const [optionValue,optionLabel]of options){const option=document.createElement('option');option.value=optionValue;option.dataset.label=optionLabel;option.textContent=L(optionLabel);select.append(option);}select.value=value;row.append(text,select);return {row,text,select};}
-  settingsButton.onclick=()=>{
-    const existing=document.getElementById('diy-usage-settings');if(existing){existing.remove();settingsFormRefresh=null;return;}
-    const form=document.createElement('form');form.id='diy-usage-settings';form.style.cssText='position:fixed;right:8px;bottom:42px;z-index:2147483647;width:310px;padding:12px;display:flex;flex-direction:column;gap:9px;background:#202123;color:#eee;border:1px solid #555;border-radius:8px;box-shadow:0 8px 30px #0008;font:12px system-ui;';
-    const title=document.createElement('strong');
-    const projectSort=settingRow('项目按最近主动使用排序',enabled),quick=settingRow('输入框下方快捷会话栏',quickBarEnabled),right=settingRow('右侧当前会话历史提问',rightPanelEnabled),allowReturn=settingRow('移除的会话再次活动后回到快捷栏',allowDismissedReturn),capacityRetry=settingRow('失败会话每 10 秒自动重试',capacityRetryEnabled),language=settingSelectRow('界面语言',uiLanguagePreference,[['auto','跟随 Codex'],['zh','简体中文'],['en','English']]);
-    const separator=document.createElement('div');separator.style.cssText='height:1px;background:#ffffff18;margin:2px 0;';
-    const address=document.createElement('input');address.type='url';address.required=true;address.value=window.__diyUsageConfig?.url||'';
-    const key=document.createElement('input');key.type='password';key.autocomplete='new-password';
-    for(const input of [address,key])input.style.cssText='width:100%;box-sizing:border-box;padding:7px;background:#151515;color:#eee;border:1px solid #555;border-radius:5px;font:inherit;';
-    let messageKey='开关即时保存；额度地址和密钥仅保存在本机。';const message=document.createElement('div');message.style.opacity='.7';
-    const actions=document.createElement('div');actions.style.cssText='display:flex;gap:6px;flex-wrap:wrap;';
-    const save=document.createElement('button');save.type='submit';
-    const restoreDismissed=document.createElement('button');restoreDismissed.type='button';restoreDismissed.onclick=()=>{dismissedRecent.clear();dismissedAt={};try{localStorage.setItem('diy-dismissed-recent-conversations','[]');localStorage.setItem('diy-dismissed-recent-at','{}');}catch{}recentSignature='';messageKey='已恢复全部手动移除的会话。';message.textContent=L(messageKey);mountPanel();};
-    const close=document.createElement('button');close.type='button';close.onclick=()=>{form.remove();settingsFormRefresh=null;};
-    const refreshLabels=()=>{title.textContent=L('侧栏增强设置');projectSort.text.textContent=L('项目按最近主动使用排序');quick.text.textContent=L('输入框下方快捷会话栏');right.text.textContent=L('右侧当前会话历史提问');allowReturn.text.textContent=L('移除的会话再次活动后回到快捷栏');capacityRetry.text.textContent=L('失败会话每 10 秒自动重试');language.text.textContent=L('界面语言');language.select.setAttribute('aria-label',L('界面语言'));for(const option of language.select.options)option.textContent=L(option.dataset.label);address.setAttribute('aria-label',L('额度接口地址'));address.placeholder=L('额度接口地址');key.setAttribute('aria-label',L('额度密钥'));key.placeholder=window.__diyUsageConfig?.configured?L('额度密钥已保存，留空保持不变'):L('输入额度密钥');message.textContent=L(messageKey);save.textContent=L('保存额度设置');restoreDismissed.textContent=L('恢复已移除会话');close.textContent=L('关闭');};
-    projectSort.input.addEventListener('change',()=>setEnabled(projectSort.input.checked));
-    quick.input.addEventListener('change',()=>setQuickBarEnabled(quick.input.checked));
-    right.input.addEventListener('change',()=>setRightPanelEnabled(right.input.checked));
-    allowReturn.input.addEventListener('change',()=>setAllowDismissedReturn(allowReturn.input.checked));
-    capacityRetry.input.addEventListener('change',()=>setCapacityRetryEnabled(capacityRetry.input.checked));
-    language.select.addEventListener('change',()=>setUiLanguagePreference(language.select.value));
-    actions.append(save,restoreDismissed,close);form.append(title,language.row,projectSort.row,quick.row,right.row,allowReturn.row,capacityRetry.row,separator,address,key,message,actions);document.body.append(form);settingsFormRefresh=refreshLabels;refreshLabels();
-    form.onsubmit=e=>{e.preventDefault();let url;try{url=new URL(address.value.trim());if(!['http:','https:'].includes(url.protocol))throw Error();}catch{messageKey='请输入有效的 HTTP 或 HTTPS 地址。';message.textContent=L(messageKey);return;}
-      if(!key.value.trim()&&!window.__diyUsageConfig?.configured){messageKey='请输入密钥。';message.textContent=L(messageKey);return;}
-      window.__diyUsageConfigRequest={id:Date.now(),url:url.origin,key:key.value.trim()};key.value='';messageKey='正在保存并刷新…';message.textContent=L(messageKey);save.disabled=true;
-    };
-  };
-  updateSettingsButton();
-  function setUiLanguagePreference(value){if(!['auto','zh','en'].includes(value))return;uiLanguagePreference=value;try{localStorage.setItem(UI_LANGUAGE_KEY,value);}catch{}const previous=uiLanguage;uiLanguage=detectUiLanguage();if(previous===uiLanguage){settingsFormRefresh?.();return;}settingsButton.textContent=L('设置');updateSettingsButton();status.textContent=`${L('已开启')} · ${stats.projects} ${L('个项目')} · ${L('最近活动排序')}`;recentBar.setAttribute('aria-label',L('快捷会话'));recentProjectsSection.setAttribute('aria-label',L('最近项目'));recentProjectsTitle.textContent=L('最近项目');historyPanel.setAttribute('aria-label',L('当前会话历史提问'));historyContainer.setAttribute('aria-label',L('当前会话历史提问'));historyResizeHandle.setAttribute('aria-label',L('拖拽调整右侧会话栏宽度'));historyExpandButton.textContent=L('历史');historyExpandButton.title=L('展开右侧历史提问');historyExpandButton.setAttribute('aria-label',L('展开右侧历史提问'));historyCollapseButton.title=L(historyCollapsed?'展开历史提问栏':'收起历史提问栏');historyCollapseButton.setAttribute('aria-label',historyCollapseButton.title);recentSignature='';projectSignature='';historySignature='';closeRecentMenu();mountPanel();mountUsageBox();settingsFormRefresh?.();}
-  const recentBar=document.createElement('div');recentBar.id='diy-recent-conversations';
-  recentBar.setAttribute('aria-label',L('快捷会话'));recentBar.style.cssText='position:relative;display:block;width:100%;max-width:100%;box-sizing:border-box;margin-top:5px;padding-bottom:3px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;';
-  const recentDock=document.createElement('div');recentDock.id='diy-quickbar-dock';recentDock.style.cssText='position:relative;display:flex;align-items:flex-start;gap:5px;width:100%;min-width:0;margin-top:5px;';
-  recentBar.style.marginTop='0';recentBar.style.flex='1 1 0';recentBar.style.minWidth='0';recentDock.append(recentBar);
-  const recentMoreButton=document.createElement('button');recentMoreButton.type='button';recentMoreButton.id='diy-quickbar-more-button';recentMoreButton.hidden=true;recentMoreButton.setAttribute('aria-haspopup','dialog');recentMoreButton.setAttribute('aria-expanded','false');recentMoreButton.style.cssText='flex:0 0 auto;align-self:flex-start;box-sizing:border-box;height:51px;min-width:58px;max-width:78px;padding:5px 7px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:6px;background:transparent;color:inherit;cursor:pointer;font:11px system-ui;';recentMoreButton.onclick=()=>{if(moreMenuState)closeRecentMenu();else openMoreMenu();};recentDock.append(recentMoreButton);
-  const recentTrack=document.createElement('div');recentTrack.style.cssText='position:relative;height:51px;';recentBar.append(recentTrack);
-  const RECENT_WIDTH=150,RECENT_GAP=5,RECENT_STRIDE=RECENT_WIDTH+RECENT_GAP;
-  let recentItems=[],recentRange='',recentRenderFrame=0;
+  function button(text,title=text){const el=document.createElement('button');el.type='button';el.textContent=text;el.title=title;return el;}
+  const compactCSS=document.createElement('style');compactCSS.id='diy-sidebar-compact-css';
+  compactCSS.textContent=`
+    #diy-quickbar-dock{position:relative;display:flex;align-items:flex-start;gap:5px;width:100%;min-width:0;margin-top:5px;color:inherit;font:12px system-ui;}
+    #diy-quickbar-dock button,#diy-global-skills button,#diy-usage-settings button{color:inherit;cursor:pointer;font:inherit;}
+    #diy-quickbar-dock [hidden],#diy-global-skills [hidden]{display:none!important;}
+    #diy-quickbar-dock[data-diy-request-collapsed],#diy-quickbar-dock[data-diy-settings-collapsed]{display:none!important;}
+    #diy-recent-conversations{position:relative;flex:1 1 0;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;overscroll-behavior-x:contain;padding-bottom:3px;}
+    .diy-toolbar-button{flex:0 0 auto;height:51px;border:1px solid #7775;border-radius:6px;background:transparent;padding:5px 8px;}
+    #diy-usage-box{position:absolute;left:-156px;top:0;width:150px;height:51px;box-sizing:border-box;display:flex;align-items:flex-start;justify-content:center;flex-direction:column;padding:5px 7px;border:1px solid var(--diy-usage-color,#64748b);border-radius:6px;font:11px/1.45 system-ui;cursor:pointer;overflow:hidden;}
+    #diy-skill-favorites{position:absolute;left:-156px;bottom:calc(100% + 9px);width:150px;height:var(--diy-favorites-height,230px);box-sizing:border-box;display:flex;flex-direction:column;gap:6px;min-height:0;padding:6px;border:1px solid #7775;border-radius:8px;background:var(--color-background,#202123);}
+    .diy-favorites-heading{display:flex;align-items:center;justify-content:space-between;gap:3px;font-size:11px;flex-shrink:0;}
+    .diy-favorites-heading strong{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .diy-favorites-heading button{flex-shrink:0;white-space:nowrap;border:0;background:transparent;padding:2px;font-size:11px;opacity:.75;}
+    #diy-skill-favorites-list{display:flex;flex-direction:column;gap:5px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;}
+    .diy-favorite-row{display:flex;align-items:center;gap:4px;min-height:40px;flex-shrink:0;padding:4px;border:1px solid #7775;border-radius:5px;box-sizing:border-box;}
+    .diy-favorite-name{min-width:0;flex:1;font-size:11px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
+    .diy-skill-add{flex:0 0 26px;min-width:26px;min-height:28px;border:1px solid #7775;border-radius:5px;background:transparent;font-size:18px!important;}
+    .diy-skill-add:hover{background:#60a5fa26;border-color:#60a5fa;}
+    #diy-quickbar-dock[data-diy-inline-tools]{display:grid;grid-template-columns:150px minmax(0,1fr) auto auto;}
+    #diy-quickbar-dock[data-diy-inline-tools] #diy-skill-favorites{position:relative;left:auto;bottom:auto;grid-column:1/-1;width:100%;height:150px;}
+    #diy-quickbar-dock[data-diy-inline-tools] #diy-usage-box{position:relative;left:auto;top:auto;grid-column:1;}
+    #diy-quickbar-dock #diy-skill-favorites[data-diy-collapsed="true"]{height:auto;}
+    .diy-runtime-indicator{display:inline-block;width:7px;height:7px;border-radius:50%;background:#60a5fa;box-shadow:0 0 0 2px #60a5fa2e;flex:0 0 auto;margin-left:auto;}
+    #diy-global-skills{position:fixed;z-index:2147483646;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;width:min(760px,calc(100vw - 24px));height:min(720px,calc(100vh - 40px));max-height:calc(100vh - 40px);padding:16px;border:1px solid #7778;border-radius:12px;background:var(--color-background,#202123);color:inherit;box-shadow:0 12px 36px #0005;font:12px system-ui;}
+    #diy-global-skills input{min-width:0;padding:9px;border:1px solid #7775;border-radius:6px;color:inherit;background:transparent;}
+    .diy-skill-catalog{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;align-content:start;}
+    .diy-skill-card{display:flex;flex-direction:column;gap:8px;min-width:0;border:1px solid #7775;border-radius:8px;padding:10px;}
+    .diy-skill-card[data-diy-skill-pinned="true"]{border-color:#fbbf2480;}
+    .diy-skill-card header{display:flex;align-items:center;gap:5px;}.diy-skill-card strong{flex:1;min-width:0;overflow-wrap:anywhere;}
+    .diy-skill-card p{margin:0;opacity:.7;line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;}
+    .diy-skill-pin{border:0;background:transparent;font-size:19px!important;color:#fbbf24!important;padding:2px;}
+    [data-codex-composer][data-diy-skill-drop="true"]{outline:2px solid #a78bfa!important;outline-offset:2px;}
+    #diy-skill-notice{position:fixed;bottom:70px;right:16px;z-index:2147483647;max-width:360px;padding:8px 12px;border:1px solid #7778;border-radius:7px;background:var(--color-background,#202123);color:inherit;font:12px system-ui;pointer-events:none;}
+  `;
+  document.head.append(compactCSS);
+  const recentDock=document.createElement('div');recentDock.id='diy-quickbar-dock';
+  const recentBar=document.createElement('div');recentBar.id='diy-recent-conversations';recentBar.setAttribute('aria-label',L('快捷会话'));
+  const recentTrack=document.createElement('div');recentTrack.style.cssText='position:relative;height:51px';recentBar.append(recentTrack);
+  const skillsButton=button('Skill',L('全局 Skill'));skillsButton.id='diy-quickbar-skills-button';skillsButton.className='diy-toolbar-button';skillsButton.setAttribute('aria-haspopup','dialog');skillsButton.setAttribute('aria-expanded','false');skillsButton.onclick=()=>skillMenuState?closeRecentMenu():openSkillMenu();
+  const settingsButton=button('⚙',L('侧栏增强设置'));settingsButton.id='diy-sidebar-toggle-probe';settingsButton.className='diy-toolbar-button';settingsButton.setAttribute('aria-label',L('侧栏增强设置'));settingsButton.onclick=showSettings;
+  const usageBox=document.createElement('div');usageBox.id='diy-usage-box';usageBox.tabIndex=0;usageBox.setAttribute('role','button');
+  const favoriteRail=document.createElement('aside');favoriteRail.id='diy-skill-favorites';favoriteRail.setAttribute('aria-label',L('收藏 Skill'));
+  const favoriteHeading=document.createElement('div');favoriteHeading.className='diy-favorites-heading';const favoriteTitle=document.createElement('strong');favoriteTitle.textContent=L('收藏 Skill');
+  const manageFavorites=button('☆',L('管理收藏'));manageFavorites.setAttribute('aria-label',L('管理收藏'));manageFavorites.onclick=()=>openSkillMenu('all');
+  const favoriteToggle=button(L('隐藏'),L('隐藏收藏 Skill'));favoriteToggle.id='diy-skill-favorites-toggle';favoriteToggle.setAttribute('aria-controls','diy-skill-favorites-list');favoriteToggle.onclick=()=>setSkillFavoritesHidden(!skillFavoritesHidden);favoriteHeading.append(favoriteTitle,manageFavorites,favoriteToggle);
+  const favoriteList=document.createElement('div');favoriteList.id='diy-skill-favorites-list';favoriteList.tabIndex=0;favoriteRail.append(favoriteHeading,favoriteList);
+  recentDock.append(favoriteRail,usageBox,recentBar,skillsButton,settingsButton);
+  const skillNotice=document.createElement('div');skillNotice.id='diy-skill-notice';skillNotice.setAttribute('role','status');skillNotice.hidden=true;document.body.append(skillNotice);
+  let noticeTimer=null;
+  function notifySkill(text){skillNotice.textContent=L(text);skillNotice.hidden=false;if(noticeTimer)clearTimeout(noticeTimer);noticeTimer=later(()=>skillNotice.hidden=true,2500);}
+  const RECENT_WIDTH=150,RECENT_GAP=5,RECENT_STRIDE=155;
+  let recentItems=[],recentRange='',recentActiveId='',recentOrder=[],allQuickItems=[],recentMenu=null,skillMenuState=null,lastRevealedSelection='';
+  const recentThreadAliases=new Map();
+  const normalizedTitle=value=>String(value||'').replace(/\s+/g,' ').trim().toLocaleLowerCase();
+  function nativeThreadKey(item){return recentThreadAliases.get(item.id)?.clientThreadId||item.id;}
+
   function updateRecentButton(button,item,index){
     button.dataset.recentThreadId=item.id;button.dataset.quickGroup=item.running?'running':item.completed&&!item.viewed?'unread':item.failed?'error':item.unknown?'unknown':'viewed';button.dataset.runtimeState=item.state||'unknown';
     const nextTitle=item.project+' · '+item.title+' · '+stateLabel(item)+(item.active?L(' · 当前活动会话'):'');if(button.title!==nextTitle)button.title=nextTitle;
@@ -258,7 +324,7 @@
     if(project&&project.textContent!==item.project)project.textContent=item.project;if(title&&title.textContent!==item.title)title.textContent=item.title;
     let indicator=top?.querySelector('.diy-runtime-indicator');
     if(item.running&&!indicator){indicator=document.createElement('span');indicator.className='diy-runtime-indicator';indicator.setAttribute('role','status');top.append(indicator);}
-    if(item.running&&indicator)indicator.setAttribute('aria-label',L('正在运行'));else if(!item.running)indicator?.remove();
+    if(item.running&&indicator)indicator.setAttribute('aria-label',stateLabel(item));else if(!item.running)indicator?.remove();
     let mark=top?.querySelector('.diy-status-mark');if((item.failed||item.unknown)&&!mark){mark=document.createElement('span');mark.className='diy-status-mark';mark.style.cssText='flex:0 0 auto;font:700 10px system-ui;';top?.append(mark);}if(mark){if(item.failed||item.unknown){mark.textContent=item.failed?'!':'?';mark.style.color=item.failed?'#f87171':'#94a3b8';mark.title=stateLabel(item);mark.setAttribute('aria-label',mark.title);}else mark.remove();}
   }
   function makeRecentButton(item,index){
@@ -271,104 +337,104 @@
     button.oncontextmenu=event=>{const current=recentItems.find(entry=>entry.id===button.dataset.recentThreadId);if(current)showRecentMenu(event,current);};
     updateRecentButton(button,item,index);return button;
   }
+
+  function currentQuickItem(item){return allQuickItems.find(entry=>entry.id===item.id||entry.nativeId===item.id)||item;}
+  function liveQuickItem(item,current){
+    const ids=new Set([item.id,item.nativeId,current.id,current.nativeId,recentThreadAliases.get(current.id)?.clientThreadId].filter(Boolean));
+    return projectNativeActivity(readNativeActivitySnapshot().items,[],null).find(entry=>ids.has(entry.id)||ids.has(entry.nativeId));
+  }
   function removeQuickItem(item){
-    if(!item?.id)return;dismissedRecent.add(item.id);dismissedAt[item.id]=Math.max(Date.now(),usageState.threads[item.id]?.usedAt||0);saveDismissed();closeRecentMenu();recentSignature='';mountPanel();
+    if(disposed||!canRemoveQuickItem(item))return false;
+    const current=currentQuickItem(item);
+    if(!canRemoveQuickItem(current))return false;
+    // An old × or a menu open when a task starts must not remove a running card.
+    let live;
+    try{live=liveQuickItem(item,current);}catch{return false;}
+    if(live&&!canRemoveQuickItem(live)){mountPanel();return false;}
+    const id=live?.id||current.id;dismissedRecent.add(id);dismissedAt[id]=Math.max(Date.now(),live?.nativeActivityAt||0);saveDismissed();closeRecentMenu();mountPanel();return true;
+  }
+  function hideRunningQuickItem(item){
+    // The explicit action hides only the shortcut, even if the run finishes while
+    // its menu is open. It does not call any native task or conversation action.
+    if(disposed||!item?.id||!item.running)return false;
+    const current=currentQuickItem(item);
+    let live;try{live=liveQuickItem(item,current);}catch{}
+    manuallyHiddenRunning.add(live?.id||current.id);saveManualQuickHides();closeRecentMenu();mountPanel();return true;
+  }
+  function quickbarVisibilityAction(item){
+    const current=currentQuickItem(item);
+    return current.running
+      ?{id:'diy-hide-running-quick-conversation',label:L('手动隐藏运行项目'),enabled:!!current.id,select:()=>hideRunningQuickItem(current)}
+      :{id:'diy-remove-quick-conversation',label:L('从快捷栏移除'),enabled:canRemoveQuickItem(current),select:()=>removeQuickItem(current)};
   }
   function makeQuickRemoveButton(item){
+    if(!canRemoveQuickItem(item))return null;
     const button=document.createElement('button');button.type='button';button.dataset.diyQuickRemoveId=item.id;button.textContent='×';button.style.cssText='position:absolute;top:1px;z-index:2;box-sizing:border-box;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;opacity:.45;cursor:pointer;font:15px system-ui;line-height:20px;';button.onmouseenter=()=>button.style.opacity='1';button.onmouseleave=()=>button.style.opacity='.45';button.onclick=event=>{event.preventDefault();event.stopPropagation();const current=allQuickItems.find(entry=>entry.id===button.dataset.diyQuickRemoveId);if(current)removeQuickItem(current);};return button;
   }
-  function renderRecentWindow(force=false){
+  function renderRecentWindow(){
+    const signature=JSON.stringify([uiLanguage,recentItems.map(item=>[item.id,item.project,item.title,item.state,item.running,item.completed,item.viewed,item.failed,item.unknown,item.active,item.restoring,item.needsAttention])]);
+    if(signature===recentRange)return;
+    recentRange=signature;performanceStats.quickbarPaints++;
+    recentTrack.dataset.itemCount=String(recentItems.length);recentTrack.style.width=Math.max(0,recentItems.length*RECENT_STRIDE-RECENT_GAP)+'px';
     const cards=new Map([...recentTrack.querySelectorAll(':scope > [data-recent-thread-id]')].map(button=>[button.dataset.recentThreadId,button])),removes=new Map([...recentTrack.querySelectorAll(':scope > [data-diy-quick-remove-id]')].map(button=>[button.dataset.diyQuickRemoveId,button])),keep=new Set(recentItems.map(item=>item.id));
     for(const [id,button]of cards)if(!keep.has(id))button.remove();for(const [id,button]of removes)if(!keep.has(id))button.remove();
     recentItems.forEach((item,index)=>{let button=cards.get(item.id);if(!button){button=makeRecentButton(item,index);recentTrack.append(button);}else updateRecentButton(button,item,index);button.style.transition='none';if(recentTrack.children[index]!==button)recentTrack.insertBefore(button,recentTrack.children[index]||null);});
-    recentItems.forEach((item,index)=>{const remove=removes.get(item.id)||makeQuickRemoveButton(item);remove.style.left=(index*RECENT_STRIDE+RECENT_WIDTH-21)+'px';remove.title=L('从快捷栏移除')+' · '+item.title;remove.setAttribute('aria-label',remove.title);if(remove.parentElement!==recentTrack)recentTrack.append(remove);});
+    recentItems.forEach((item,index)=>{const previous=removes.get(item.id);if(!canRemoveQuickItem(item)){previous?.remove();return;}const remove=previous||makeQuickRemoveButton(item);if(!remove)return;remove.style.left=(index*RECENT_STRIDE+RECENT_WIDTH-21)+'px';remove.title=L('从快捷栏移除')+' · '+item.title;remove.setAttribute('aria-label',remove.title);if(remove.parentElement!==recentTrack)recentTrack.append(remove);});
   }
-  function onRecentBarScroll(){if(recentRenderFrame)return;recentRenderFrame=requestAnimationFrame(()=>{recentRenderFrame=0;renderRecentWindow();});}
   function onRecentBarWheel(event){
     if(recentBar.scrollWidth<=recentBar.clientWidth||!event.deltaY)return;
-    event.preventDefault();recentBar.scrollLeft+=event.deltaY;renderRecentWindow();
+    event.preventDefault();recentBar.scrollLeft+=event.deltaY;
   }
-  recentBar.addEventListener('scroll',onRecentBarScroll,{passive:true});
-  recentBar.addEventListener('wheel',onRecentBarWheel,{passive:false});
-  const usageBox=document.createElement('div');usageBox.id='diy-usage-box';usageBox.style.cssText='min-width:0;box-sizing:border-box;display:flex;flex:1 1 auto;flex-direction:column;justify-content:center;padding:5px 7px;border:1px solid var(--diy-usage-color,#64748b);border-radius:6px;color:inherit;background:transparent;font-size:11px;line-height:1.45;white-space:nowrap;cursor:pointer;';
-  let usageIndex=0,usageCount=0;
-  function quotaLabel(quota,index,quotas){const same=quotas.filter(q=>q.label===quota.label);return same.length>1?quota.label+' '+(same.indexOf(quota)+1):quota.label;}
-  function showUsageQuota(step=false){
-    const data=window.__diyUsage,quotas=(data?.quotas||[]).filter(q=>Number.isFinite(Number(q.remainingPercent))).sort((a,b)=>Number(a.remainingPercent)-Number(b.remainingPercent));
-    usageCount=quotas.length;if(!usageCount)return false;if(step)usageIndex=(usageIndex+1)%usageCount;else usageIndex%=usageCount;
-    const quota=quotas[usageIndex],remaining=Number(quota.remainingPercent),color=remaining<=10?'#ef4444':remaining<=40?'#f59e0b':'#22c55e';
+  listen(recentBar,'wheel',onRecentBarWheel,{passive:false});
+
+  function selectWeeklyQuotas(quotas){
+    const items=Array.isArray(quotas)?quotas:[],label=q=>String(q?.label||'').trim().toLowerCase().replace(/[\s_-]+/g,'');
+    const unnamed=items.filter(q=>/^(week|weekly)$/.test(label(q)));
+    return [1,2].map(number=>{
+      const quota=items.find(q=>new RegExp('^(week|weekly)'+number+'$').test(label(q)))||unnamed[number-1];
+      const value=quota?.remainingPercent,remaining=Number(value);
+      return {label:'week'+number,quota:value!==null&&value!==undefined&&value!==''&&Number.isFinite(remaining)&&remaining>=0&&remaining<=100?quota:null};
+    });
+  }
+  function showUsageQuota(){
+    const data=window.__diyUsage,entries=selectWeeklyQuotas(data?.quotas),valid=entries.filter(entry=>entry.quota);
+    if(!valid.length)return false;
+    const remaining=Math.min(...valid.map(entry=>Number(entry.quota.remainingPercent))),color=remaining<=10?'#ef4444':remaining<=40?'#f59e0b':'#22c55e';
     usageBox.style.setProperty('--diy-usage-color',color);
-    usageBox.textContent=quotaLabel(quota,usageIndex,quotas)+L(' 剩余 ')+remaining.toFixed(0)+'%\n'+L('额度 ')+(usageIndex+1)+' / '+usageCount;usageBox.style.whiteSpace='pre-line';
-    usageBox.title=L('账号共享剩余额度（非现金余额）')+'\n'+L('当前额度：')+quotaLabel(quota,usageIndex,quotas)+'\n'+L('剩余：')+remaining.toFixed(2)+'%\n'+L('重置：')+(quota.resetAt?new Date(quota.resetAt).toLocaleString():'—')+'\n'+L('点击切换下一项')+(data.failed?'\n'+L('刷新失败，当前为上次数据'):'\n'+L('每 30 秒刷新'));
+    usageBox.textContent=entries.map(({label,quota})=>quota?label+L(' 剩余 ')+Number(quota.remainingPercent).toFixed(0)+'%':label+' · '+L('额度暂不可用')).join('\n');usageBox.style.whiteSpace='pre-line';
+    usageBox.title=L('账号共享剩余额度（非现金余额）')+'\n'+entries.map(({label,quota})=>quota?L('当前额度：')+label+'\n'+L('剩余：')+Number(quota.remainingPercent).toFixed(2)+'%\n'+L('已用 ')+(100-Number(quota.remainingPercent)).toFixed(2)+'%\n'+L('重置：')+(quota.resetAt?new Date(quota.resetAt).toLocaleString():'—'):label+' · '+L('额度暂不可用')).join('\n\n')+'\n'+L('点击隐藏额度')+(data.failed?'\n'+L('刷新失败，当前为上次数据'):'\n'+L('每 60 秒刷新'));
     return true;
   }
   usageBox.setAttribute('role','button');usageBox.tabIndex=0;
-  usageBox.onclick=event=>{if(event.shiftKey&&!usageHidden){usageRenderSignature='';showUsageQuota(true);return;}usageHidden=!usageHidden;try{localStorage.setItem('diy-usage-hidden',usageHidden?'on':'off');}catch{}mountUsageBox();};
+  usageBox.onclick=()=>{usageHidden=!usageHidden;try{localStorage.setItem('diy-usage-hidden',usageHidden?'on':'off');}catch{}mountUsageBox();};
   usageBox.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();usageBox.click();}};
   let usageRenderSignature='';
   function mountUsageBox(){
-    const data=window.__diyUsage,signature=JSON.stringify([data,usageIndex,usageHidden,uiLanguage]);
+    const data=window.__diyUsage,signature=JSON.stringify([data,usageHidden,uiLanguage]);
     if(signature===usageRenderSignature)return;usageRenderSignature=signature;
-    if(usageHidden){usageBox.textContent=L(data?'额度已隐藏 · 点击显示':'额度隐藏 · 点击显示');usageBox.style.whiteSpace='normal';usageBox.title=L('点击显示额度；按住 Shift 点击可切换额度项');usageBox.setAttribute('aria-label',L('额度已隐藏，点击显示'));return;}
+    if(usageHidden){usageBox.textContent=L(data?'额度已隐藏 · 点击显示':'额度隐藏 · 点击显示');usageBox.style.whiteSpace='normal';usageBox.title=L('点击显示额度');usageBox.setAttribute('aria-label',L('额度已隐藏，点击显示'));return;}
     if(!data){usageBox.textContent=L('额度未配置');usageBox.title=L('额度接口尚未配置');return;}
-    if(!showUsageQuota()){usageBox.textContent=L('额度暂不可用');usageCount=0;}
+    if(!showUsageQuota()){usageBox.textContent='week1 / week2 · '+L('额度暂不可用');usageBox.title=usageBox.textContent;usageBox.style.setProperty('--diy-usage-color','#64748b');}
     usageBox.style.opacity=data.failed?'.55':'1';
-    usageBox.title=L('账号共享剩余额度（非现金余额）')+'\n'+L('点击隐藏额度；按住 Shift 点击切换额度项')+(data.failed?'\n'+L('刷新失败，当前为上次数据'):'\n'+L('每 30 秒刷新'));usageBox.setAttribute('aria-label',L('额度显示中，点击隐藏'));
+    usageBox.setAttribute('aria-label',usageBox.textContent+' · '+L('额度显示中，点击隐藏'));
   }
-  const historyPanel=document.createElement('section');historyPanel.id='diy-input-history';historyPanel.setAttribute('aria-label',L('当前会话历史提问'));historyPanel.style.cssText='display:flex;flex:1 1 auto;min-height:0;height:100%;flex-direction:column;color:inherit;font:12px system-ui;overflow:hidden;';
-  const historyHeading=document.createElement('div');historyHeading.style.cssText='display:flex;flex:0 0 auto;align-items:center;justify-content:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent);font-weight:600;';
-  const historyTitle=document.createElement('span');historyTitle.textContent=L('当前会话 · 历史提问');historyTitle.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-  const historyCollapseButton=document.createElement('button');historyCollapseButton.type='button';historyCollapseButton.setAttribute('aria-label',L('收起历史提问栏'));historyCollapseButton.title=L('收起历史提问栏');historyCollapseButton.style.cssText='display:flex;flex:0 0 28px;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:6px;background:transparent;color:inherit;opacity:.8;cursor:pointer;';
-  const historyCollapseIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');historyCollapseIcon.setAttribute('viewBox','0 0 20 20');historyCollapseIcon.setAttribute('width','16');historyCollapseIcon.setAttribute('height','16');historyCollapseIcon.setAttribute('fill','none');historyCollapseIcon.setAttribute('stroke','currentColor');historyCollapseIcon.setAttribute('stroke-width','1.8');historyCollapseIcon.setAttribute('stroke-linecap','round');historyCollapseIcon.setAttribute('stroke-linejoin','round');const historyCollapsePath=document.createElementNS('http://www.w3.org/2000/svg','path');historyCollapsePath.setAttribute('d','M7 4l6 6-6 6');historyCollapseIcon.append(historyCollapsePath);historyCollapseButton.append(historyCollapseIcon);historyCollapseButton.onmouseenter=()=>historyCollapseButton.style.background='var(--color-background-primary-ghost-hover,rgba(127,127,127,.12))';historyCollapseButton.onmouseleave=()=>historyCollapseButton.style.background='var(--color-background)';historyCollapseButton.onclick=()=>setHistoryCollapsed(!historyCollapsed,true);historyHeading.append(historyTitle);
-  const historyExpandButton=document.createElement('button');historyExpandButton.id='diy-input-history-expand';historyExpandButton.type='button';historyExpandButton.textContent=L('历史');historyExpandButton.title=L('展开右侧历史提问');historyExpandButton.setAttribute('aria-label',L('展开右侧历史提问'));historyExpandButton.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;padding:3px 7px;border:1px solid #64748b;border-radius:6px;background:#18212f;color:#fff;font:11px system-ui;cursor:pointer;';historyExpandButton.onclick=()=>setHistoryCollapsed(false,true);
-  const historyBody=document.createElement('div');historyBody.style.cssText='display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:8px;padding:9px;overflow-y:auto;overscroll-behavior:contain;';
-  const historyFooter=document.createElement('div');historyFooter.id='diy-input-history-footer';historyFooter.style.cssText='display:flex;flex:0 0 auto;align-items:center;gap:6px;padding:8px;border-top:1px solid color-mix(in srgb,currentColor 14%,transparent);';
-  historyPanel.append(historyHeading,historyBody,historyFooter);
-  let historySignature='',draggingHistoryText='',historyDragStarted=false;
-  function currentHistoryThreadId(){return selectedThreadId();}
-  function focusHistoryTurn(item){const needle=(item.user||'').replace(/\s+/g,' ').trim();if(!needle)return;const match=[...document.querySelectorAll('p,pre,code,[data-message-author-role],[data-message-content]')].find(node=>node.textContent?.replace(/\s+/g,' ').includes(needle.slice(0,120)));if(match){match.scrollIntoView({behavior:'smooth',block:'center'});match.animate?.([{backgroundColor:'transparent'},{backgroundColor:'color-mix(in srgb,#3b82f6 22%,transparent)'},{backgroundColor:'transparent'}],{duration:900});}}
-  function currentProjectThreadIds(){const active=document.querySelector('[data-app-action-sidebar-thread-active="true"]'),group=active?.closest('div[data-sidebar-project-kind]'),header=group?.querySelector('[data-app-action-sidebar-project-row]'),id=header?.getAttribute('data-app-action-sidebar-project-id'),nativeGroup=id?props(header,p=>p.group?.projectId===id)?.group:null;return [...new Set((nativeGroup?.threadKeys||[]).map(key=>String(key).replace(/^local:/,'')).filter(Boolean))];}
-  function mountInputHistory(){
-    if(!rightPanelEnabled||historyCollapsed)return;
-    const current=currentHistoryThreadId(),source=window.__diyInputHistoryThreadId||'',items=current&&source===current?(window.__diyInputHistory||[]).filter(item=>item?.id).slice().reverse():[],signature=JSON.stringify([current,source,items.map(item=>[item.id,item.current,item.time,item.title,item.user.length,item.assistant?.length||0,item.user.slice(0,120),item.assistant?.slice(0,120)])]);if(signature===historySignature)return;historySignature=signature;historyBody.replaceChildren();historyBody.scrollTop=0;
-    if(!items.length){historyTitle.textContent=L(current&&source!==current?'当前会话 · 正在读取历史…':'当前会话 · 暂无历史提问');const empty=document.createElement('div');empty.textContent=L(current&&source!==current?'正在读取当前会话历史…':'当前会话暂无历史提问');empty.style.cssText='padding:8px;opacity:.55;';historyBody.append(empty);return;}
-    historyTitle.textContent=L('当前会话 · ')+items.length+L(' 条历史提问');
-    for(const item of items){const card=document.createElement('div');card.draggable=true;card.tabIndex=0;card.dataset.historyTurnId=item.id;card.setAttribute('role','button');card.setAttribute('aria-label',L('定位历史提问：')+item.title);card.title=L('单击定位当前会话中的这条提问；拖到输入框可引用提问和 Codex 回复');card.style.cssText='position:relative;box-sizing:border-box;flex:0 0 148px;width:100%;height:148px;max-height:148px;min-width:0;padding:9px 10px;overflow:hidden;contain:paint;border:1px solid '+(item.current?'#3b82f6':'color-mix(in srgb,currentColor 15%,transparent)')+';border-radius:9px;background:'+(item.current?'color-mix(in srgb,#3b82f6 9%,var(--color-background))':'color-mix(in srgb,currentColor 3%,transparent)')+';box-shadow:0 1px 3px rgba(0,0,0,.12);cursor:pointer;user-select:none;transition:background-color .12s,border-color .12s,box-shadow .12s;';
-      const meta=document.createElement('div');meta.style.cssText='display:flex;align-items:center;gap:6px;margin-bottom:6px;';const title=document.createElement('strong');title.textContent=item.title;title.style.cssText='min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;';meta.append(title);if(item.current){const badge=document.createElement('span');badge.textContent=L('当前');badge.style.cssText='flex:0 0 auto;padding:1px 5px;border-radius:8px;background:#3b82f6;color:white;font-size:9px;line-height:1.5;';meta.append(badge);}
-      const userLabel=document.createElement('div');userLabel.textContent=L('你');userLabel.style.cssText='font-size:10px;font-weight:600;opacity:.65;';
-      const userExcerpt=document.createElement('div');userExcerpt.textContent=(item.user||L('暂无可预览的用户输入')).replace(/\s+/g,' ').trim();userExcerpt.style.cssText='display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:100%;max-height:2.84em;overflow:hidden;line-height:1.42;overflow-wrap:anywhere;word-break:break-word;white-space:normal;';
-      const assistantLabel=document.createElement('div');assistantLabel.textContent='Codex';assistantLabel.style.cssText='margin-top:5px;font-size:10px;font-weight:600;opacity:.65;';
-      const assistantExcerpt=document.createElement('div');assistantExcerpt.textContent=(item.assistant||L('等待回复…')).replace(/\s+/g,' ').trim();assistantExcerpt.style.cssText='display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;max-width:100%;max-height:4.26em;overflow:hidden;line-height:1.42;overflow-wrap:anywhere;word-break:break-word;white-space:normal;'+(item.assistant?'':'opacity:.45;');card.append(meta,userLabel,userExcerpt,assistantLabel,assistantExcerpt);
-      card.onclick=()=>{if(!historyDragStarted)focusHistoryTurn(item);};card.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();focusHistoryTurn(item);}};
-      card.ondragstart=event=>{historyDragStarted=true;draggingHistoryText=item.text;event.dataTransfer.effectAllowed='copy';event.dataTransfer.setData('application/x-diy-input-history',item.text);event.dataTransfer.setData('text/plain',item.text);card.style.opacity='.55';};card.ondragend=()=>{draggingHistoryText='';card.style.opacity='1';setTimeout(()=>historyDragStarted=false,80);for(const composer of document.querySelectorAll('[data-codex-composer]'))composer.removeAttribute('data-diy-history-drop');};historyBody.append(card);
-    }
+
+  function revealActiveCard(){
+    const index=recentItems.findIndex(item=>item.active);if(index<0)return;const key=recentItems[index].id+':'+index;if(key===lastRevealedSelection)return;lastRevealedSelection=key;const left=index*RECENT_STRIDE,right=left+RECENT_WIDTH;if(left<recentBar.scrollLeft)recentBar.scrollLeft=left;else if(right>recentBar.scrollLeft+recentBar.clientWidth)recentBar.scrollLeft=right-recentBar.clientWidth;
   }
-  function historyDropText(event){return event.dataTransfer?.getData('application/x-diy-input-history')||draggingHistoryText;}
-  function onHistoryDragOver(event){const composer=event.target.closest?.('[data-codex-composer]');if(!composer||!historyDropText(event))return;event.preventDefault();event.dataTransfer.dropEffect='copy';composer.setAttribute('data-diy-history-drop','true');}
-  function onHistoryDrop(event){const composer=event.target.closest?.('[data-codex-composer]'),text=historyDropText(event);if(!composer||!text)return;event.preventDefault();event.stopImmediatePropagation();composer.removeAttribute('data-diy-history-drop');const transfer=new DataTransfer(),content=text.trimEnd(),padded=content+'\n'+' '.repeat(Math.max(0,12000-content.length));transfer.setData('text/plain',padded);composer.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));draggingHistoryText='';}
-  document.addEventListener('dragover',onHistoryDragOver,true);document.addEventListener('drop',onHistoryDrop,true);
-  compactCSS.textContent+='#diy-input-history [role="button"]:hover,#diy-input-history [role="button"]:focus-visible{background:var(--color-background-primary-ghost-hover,rgba(127,127,127,.12))!important;border-color:color-mix(in srgb,#3b82f6 65%,currentColor)!important;box-shadow:0 3px 10px rgba(0,0,0,.18)!important;outline:none;}[data-codex-composer][data-diy-history-drop="true"]{outline:2px solid #3b82f6!important;outline-offset:2px!important;}';
-  let recentSignature='',recentSource=null,recentActiveId='',recentOrder=previousVisibleIds;
-  try{const saved=JSON.parse(localStorage.getItem(QUICK_ORDER_KEY)||'null');if(Array.isArray(saved))recentOrder=saved.filter(id=>typeof id==='string');}catch{}
-  let overflowItems=[],allQuickItems=[],moreMenuState=null,lastRevealedSelection='';
-  function saveDismissed(){try{localStorage.setItem('diy-dismissed-recent-conversations',JSON.stringify([...dismissedRecent]));localStorage.setItem('diy-dismissed-recent-at',JSON.stringify(dismissedAt));}catch{}}
-  const dismissedRecent=new Set();
-  try{const ids=JSON.parse(localStorage.getItem('diy-dismissed-recent-conversations')||'[]');if(Array.isArray(ids))ids.forEach(id=>dismissedRecent.add(id));}catch{}
-  let dismissedAt={};try{dismissedAt=JSON.parse(localStorage.getItem('diy-dismissed-recent-at')||'{}')||{};}catch{}
-  for(const id of dismissedRecent)if(!Number.isFinite(dismissedAt[id]))dismissedAt[id]=window.__diySidebarTimes?.['local:'+id]||0;
-  // 旧版永久移除记录迁移：当前最新且重新有活动的会话应重新出现。
-  if(!localStorage.getItem('diy-dismissed-recent-migrated')){
-    const latest=window.__diySidebarRecent?.[0];if(latest){dismissedRecent.delete(latest.id);delete dismissedAt[latest.id];}
-    try{localStorage.setItem('diy-dismissed-recent-migrated','1');localStorage.setItem('diy-dismissed-recent-conversations',JSON.stringify([...dismissedRecent]));}catch{}
-  }
-  try{localStorage.setItem('diy-dismissed-recent-at',JSON.stringify(dismissedAt));}catch{}
-  let recentMenu=null;
-  function closeRecentMenu(){recentMenu?.remove();recentMenu=null;moreMenuState=null;recentMoreButton.setAttribute('aria-expanded','false');}
-  function recentMenuOutside(event){if(recentMenu&&!recentMenu.contains(event.target)&&!recentMoreButton.contains(event.target))closeRecentMenu();}
-  function recentMenuKey(event){if(event.key==='Escape'&&recentMenu){const wasMore=!!moreMenuState;closeRecentMenu();if(wasMore)recentMoreButton.focus({preventScroll:true});}}
-  document.addEventListener('pointerdown',recentMenuOutside,true);
-  window.addEventListener('keydown',recentMenuKey,true);
-  window.addEventListener('blur',closeRecentMenu);
+  const MANUAL_QUICK_HIDE_KEY='diy-quickbar-manual-hide-running-v1';
+  function parseIds(value){try{return new Set(normalizeSkillPins(JSON.parse(value||'[]')));}catch{return new Set();}}
+  function parseObject(value){try{const v=JSON.parse(value||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch{return {};}}
+  let dismissedRecent=parseIds(stored('diy-dismissed-recent-conversations')),dismissedAt=parseObject(stored('diy-dismissed-recent-at')),manuallyHiddenRunning=parseIds(stored(MANUAL_QUICK_HIDE_KEY));
+  function saveDismissed(){save('diy-dismissed-recent-conversations',JSON.stringify([...dismissedRecent]));save('diy-dismissed-recent-at',JSON.stringify(dismissedAt));}
+  function saveManualQuickHides(){save(MANUAL_QUICK_HIDE_KEY,JSON.stringify([...manuallyHiddenRunning]));}
+  function restoreDismissedQuickItems(){dismissedRecent.clear();dismissedAt={};manuallyHiddenRunning.clear();saveDismissed();saveManualQuickHides();}
+  function closeRecentMenu(){recentMenu?.remove();recentMenu=null;skillMenuState=null;skillsButton.setAttribute('aria-expanded','false');}
+  function recentMenuOutside(event){if(recentMenu&&!recentMenu.contains(event.target)&&!skillsButton.contains(event.target)&&!favoriteRail.contains(event.target))closeRecentMenu();}
+  function recentMenuKey(event){if(event.key==='Escape'&&recentMenu){closeRecentMenu();skillsButton.focus({preventScroll:true});}}
+  function onRecentMenuBlur(){if(!skillDragActive)closeRecentMenu();}
+  listen(document,'pointerdown',recentMenuOutside,true);listen(window,'keydown',recentMenuKey,true);listen(window,'blur',onRecentMenuBlur);
+
   function projectHeaderFor(item){
     const thread=document.querySelector('[data-app-action-sidebar-thread-id="local:'+CSS.escape(nativeThreadKey(item))+'"]');
     const exact=item.projectId&&document.querySelector('[data-app-action-sidebar-project-row][data-app-action-sidebar-project-id="'+CSS.escape(item.projectId)+'"]');
@@ -399,78 +465,23 @@
   async function createProjectConversation(item){
     const button=await waitForProjectNewChatButton(item);
     if(button){
-      recordActiveUse({projectId:item.projectId});button.click();recentBar.title='';
-      setTimeout(()=>{if(!disposed){recentSignature='';projectSignature='';mountPanel();}},180);
-      setTimeout(()=>{if(!disposed){recentSignature='';projectSignature='';mountPanel();}},650);
+      button.click();recentBar.title='';
+      later(()=>{mountPanel();},180);
+      later(()=>{mountPanel();},650);
       return;
     }
     if(item.projectId){
-      recordActiveUse({projectId:item.projectId});
+
       await sendHostMessage({type:'navigate-to-route',path:'/',state:{focusComposerNonce:Date.now(),project:{type:'local',projectId:item.projectId}}});
       recentBar.title='';
-      setTimeout(()=>{if(!disposed){recentSignature='';projectSignature='';mountPanel();}},180);
-      setTimeout(()=>{if(!disposed){recentSignature='';projectSignature='';mountPanel();}},650);
+      later(()=>{mountPanel();},180);
+      later(()=>{mountPanel();},650);
       return;
     }
     throw new Error('project conversation unavailable');
   }
-  function stateLabel(item){return L(item.running?'正在运行':item.failed?(item.state==='interrupted'?'运行已中断':'运行失败'):item.unknown?'状态未读取':item.completed?(item.viewed?'已完成 · 已查看':'已完成 · 未查看'):'空闲');}
-  function openMoreMenu(projectId=null){
-    closeRecentMenu();if(!quickBarEnabled)return;
-    const menu=document.createElement('section');menu.id='diy-quickbar-more';menu.setAttribute('role','dialog');menu.setAttribute('aria-label',L('更多会话'));menu.style.cssText='position:fixed;z-index:2147483647;box-sizing:border-box;display:flex;flex-direction:column;width:min(420px,calc(100vw - 16px));height:360px;max-height:calc(100vh - 24px);padding:10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:10px;background:var(--color-background,#202123);color:inherit;box-shadow:0 10px 32px rgba(0,0,0,.28);font:12px system-ui;';
-    const heading=document.createElement('div');heading.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;';const title=document.createElement('strong');title.textContent=L('更多会话');const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label',L('关闭'));close.style.cssText='border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font-size:18px;';close.onclick=closeRecentMenu;heading.append(title,close);
-    const search=document.createElement('input');search.type='search';search.placeholder=L('搜索会话或项目');search.setAttribute('aria-label',search.placeholder);search.style.cssText='box-sizing:border-box;width:100%;flex:0 0 auto;margin-bottom:8px;padding:7px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:6px;background:transparent;color:inherit;font:12px system-ui;';
-    const list=document.createElement('div');list.setAttribute('role','list');list.style.cssText='flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;';menu.append(heading,search,list);document.body.append(menu);recentMenu=menu;moreMenuState={menu,list,search,title,projectId,limit:50,signature:''};recentMoreButton.setAttribute('aria-expanded','true');
-    search.oninput=()=>{if(!moreMenuState)return;moreMenuState.limit=50;moreMenuState.signature='';list.scrollTop=0;renderMoreMenu();};renderMoreMenu();positionMoreMenu();search.focus({preventScroll:true});
-  }
-  function positionMoreMenu(){if(!moreMenuState)return;const rect=recentDock.getBoundingClientRect(),menu=moreMenuState.menu,width=menu.getBoundingClientRect().width||420,height=Math.min(360,window.innerHeight-24);menu.style.left=Math.max(8,Math.min(window.innerWidth-width-8,rect.right-width))+'px';menu.style.top=Math.max(8,Math.min(window.innerHeight-height-8,rect.top-height-6))+'px';}
-  function renderMoreMenu(){
-    const state=moreMenuState;if(!state)return;const query=state.search.value.trim().toLocaleLowerCase();const source=state.projectId?allQuickItems.filter(item=>item.projectId===state.projectId):query?allQuickItems:overflowItems;
-    const matches=source.filter(item=>!query||(item.project+' '+item.title).toLocaleLowerCase().includes(query)),visible=matches.slice(0,state.limit),signature=JSON.stringify([uiLanguage,query,state.limit,visible.map(item=>[item.id,item.title,item.project,item.running,item.completed,item.viewed,item.failed,item.unknown]),matches.length]);if(signature===state.signature)return;state.signature=signature;
-    state.title.textContent=L('更多会话')+' ('+matches.length+')';const existing=new Map([...state.list.querySelectorAll('[data-diy-more-thread-id]')].map(button=>[button.dataset.diyMoreThreadId,button])),keep=new Set(visible.map(item=>item.id));for(const [id,button]of existing)if(!keep.has(id))button.remove();state.list.querySelector('[data-diy-more-footer]')?.remove();
-    visible.forEach((item,index)=>{
-      let button=existing.get(item.id);if(!button){button=document.createElement('button');button.type='button';button.dataset.diyMoreThreadId=item.id;button.setAttribute('role','listitem');button.style.cssText='display:block;width:100%;min-width:0;margin-bottom:5px;padding:7px;border:1px solid transparent;border-radius:6px;background:transparent;color:inherit;text-align:left;cursor:pointer;';const label=document.createElement('div');label.dataset.moreLabel='';label.style.cssText='font:12px system-ui;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';const meta=document.createElement('div');meta.dataset.moreMeta='';meta.style.cssText='margin-top:3px;font:10px system-ui;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';button.append(label,meta);button.onclick=()=>{const current=allQuickItems.find(item=>item.id===button.dataset.diyMoreThreadId);closeRecentMenu();if(current)void openRecent(current);};button.oncontextmenu=event=>{const current=allQuickItems.find(item=>item.id===button.dataset.diyMoreThreadId);if(current)void showRecentMenu(event,current);};}
-      button.querySelector('[data-more-label]').textContent=item.title;button.querySelector('[data-more-meta]').textContent=item.project+' · '+stateLabel(item);button.title=item.project+' · '+item.title+' · '+stateLabel(item);button.style.borderColor=item.running?'#3b82f677':item.completed&&!item.viewed?'#f59e0b88':item.failed?'#ef444488':item.unknown?'#94a3b844':'#22c55e55';if(state.list.children[index]!==button)state.list.insertBefore(button,state.list.children[index]||null);
-    });
-    if(matches.length>state.limit){const more=document.createElement('button');more.type='button';more.dataset.diyMoreFooter='';more.textContent=L('再显示 50 条');more.style.cssText='width:100%;padding:8px;border:0;background:transparent;color:inherit;cursor:pointer;opacity:.65;';more.onclick=()=>{if(!moreMenuState)return;moreMenuState.limit+=50;renderMoreMenu();};state.list.append(more);}else if(!matches.length){const empty=document.createElement('div');empty.dataset.diyMoreFooter='';empty.textContent=L('没有匹配的会话');empty.style.cssText='padding:18px;text-align:center;opacity:.55;';state.list.append(empty);}
-  }
-  function revealActiveCard(){
-    const index=recentItems.findIndex(item=>item.active);if(index<0)return;const key=recentItems[index].id+':'+index;if(key===lastRevealedSelection)return;lastRevealedSelection=key;const left=index*RECENT_STRIDE,right=left+RECENT_WIDTH;if(left<recentBar.scrollLeft)recentBar.scrollLeft=left;else if(right>recentBar.scrollLeft+recentBar.clientWidth)recentBar.scrollLeft=right-recentBar.clientWidth;
-  }
-  const recentDrafts=new Map();
-  const recentThreadAliases=new Map();
-  const normalizedTitle=value=>String(value||'').replace(/\s+/g,' ').trim().toLocaleLowerCase();
-  const placeholderDraftTitle=value=>/^(新建会话|新建聊天|新对话|新聊天|new chat|new conversation|start new chat)$/i.test(normalizedTitle(value));
-  function nativeThreadKey(item){return recentThreadAliases.get(item.id)?.clientThreadId||item.id;}
-  function projectDraftsFor(source){
-    const now=Date.now(),saved=Array.isArray(source)?source:[];
-    for(const row of document.querySelectorAll('[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id^="local:client-new-thread:"]')){
-      const id=row.getAttribute('data-app-action-sidebar-thread-id')?.replace(/^local:/,'');
-      if(!id)continue;
-      const rowProps=props(row,p=>typeof p.hoverCardProjectId==='string'&&p.hoverCardProjectId.length>0);
-      const projectId=rowProps?.hoverCardProjectId||null;
-      const cached=nativeClient?.getCachedConversations?.().find(item=>item.id===id),canonical=cached?.sessionId&&saved.find(item=>item.id===cached.sessionId);
-      if(canonical){recentThreadAliases.set(canonical.id,{clientThreadId:id,projectId,lastSeen:now});recentDrafts.delete(id);continue;}
-      const title=row.getAttribute('data-app-action-sidebar-thread-title')?.trim()||recentDrafts.get(id)?.item.title||'新建会话';
-      const project=rowProps?.hoverCardProjectLabel||(projectId?saved.find(item=>item.projectId===projectId)?.project:'非项目')||'项目会话';
-      const persisted=saved.find(entry=>entry.id===id||(projectId&&entry.projectId===projectId&&!placeholderDraftTitle(title)&&normalizedTitle(entry.title)===normalizedTitle(title)));
-      if(persisted){if(persisted.id!==id)recentThreadAliases.set(persisted.id,{clientThreadId:id,projectId,title,lastSeen:now});recentDrafts.delete(id);continue;}
-      const prior=recentDrafts.get(id);
-      const item={id,title,project,projectId,time:prior?.item.time||now,draft:true};
-      recentDrafts.set(id,{item,lastSeen:now});
-    }
-    const drafts=[];
-    for(const [id,alias] of recentThreadAliases){
-      if(!saved.some(entry=>entry.id===id)||now-alias.lastSeen>30*60*1000)recentThreadAliases.delete(id);
-    }
-    for(const [id,record] of recentDrafts){
-      const item=record.item;
-      const persisted=saved.some(entry=>entry.id===id||(entry.projectId===item.projectId&&!placeholderDraftTitle(item.title)&&normalizedTitle(entry.title)===normalizedTitle(item.title)));
-      if(persisted||now-record.lastSeen>30*60*1000){recentDrafts.delete(id);continue;}
-      drafts.push(item);
-    }
-    return drafts;
-  }
+  function stateLabel(item){return L(item.restoring?'关闭前运行中 · 等待状态同步':item.running?'正在运行':item.needsAttention?'等待处理':item.failed?(item.state==='interrupted'?'运行已中断':'运行失败'):item.unknown?'状态未读取':item.completed?(item.viewed?'已完成 · 已查看':'已完成 · 未查看'):'空闲');}
+
   async function nativeMenuWithRemove(row,item){
     let fiber=row[Object.keys(row).find(k=>k.startsWith('__reactFiber'))],menuProps=null,intl=null;
     for(let depth=0;fiber&&depth<45;fiber=fiber.return,depth++){
@@ -487,12 +498,13 @@
       const label=entry.message?intl.formatMessage(entry.message,entry.messageValues):entry.id;
       return {id:entry.id,type:entry.type==='separator'||entry.type==='radio'?entry.type:undefined,checked:entry.type==='radio'?entry.checked===true:undefined,label:entry.type==='separator'?'':entry.type!=='radio'&&entry.checked===true?'✓ '+label:label,icon:typeof entry.icon==='string'?entry.icon:undefined,accelerator:entry.accelerator,enabled:entry.enabled??true,toolTip:entry.tooltipMessage?intl.formatMessage(entry.tooltipMessage,entry.tooltipMessageValues):undefined,submenu:entry.submenu?convert(entry.submenu):undefined};
     });}
-    const nativeItems=convert(items);nativeItems.push({id:'diy-remove-separator',type:'separator'},{id:'diy-new-project-conversation',label:L('新建项目会话'),enabled:!!item.projectId&&(typeof window.electronBridge?.sendMessageFromView==='function'||!!projectNewChatButton(item))},{id:'diy-remove-quick-conversation',label:L('从快捷栏移除'),enabled:true});
+    const quickAction=quickbarVisibilityAction(item);
+    const nativeItems=convert(items);nativeItems.push({id:'diy-remove-separator',type:'separator'},{id:'diy-new-project-conversation',label:L('新建项目会话'),enabled:!!item.projectId&&(typeof window.electronBridge?.sendMessageFromView==='function'||!!projectNewChatButton(item))},{id:quickAction.id,label:quickAction.label,enabled:quickAction.enabled});
     document.dispatchEvent(new PointerEvent('pointercancel'));
     const selected=await window.electronBridge.showContextMenu(nativeItems);
     const selectedId=typeof selected==='string'?selected:selected?.id;
     if(selectedId==='diy-new-project-conversation'){try{await createProjectConversation(item);}catch{recentBar.title=L('无法打开该项目的新会话，请从原生项目栏创建。');}}
-    else if(selectedId==='diy-remove-quick-conversation')removeQuickItem(item);
+    else if(selectedId===quickAction.id){if(quickAction.enabled)quickAction.select();}
     else if(selectedId){const action=actions.get(selectedId);if(action?.enabled!==false)action?.onSelect?.();}
     return true;
   }
@@ -513,66 +525,34 @@
       row=findRow();
     }
     if(row&&!disposed){try{if(await nativeMenuWithRemove(row,item))return;}catch{}}
-    // Even unloaded/projectless rows must retain working Open and Remove actions.
+    // Provide the same shortcut action when a native menu is unavailable.
+    const quickAction=quickbarVisibilityAction(item);
     const menu=document.createElement('div');menu.id='diy-quick-actions';menu.setAttribute('role','menu');menu.style.cssText='position:fixed;z-index:2147483647;min-width:180px;padding:5px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px;background:var(--color-background,#202123);color:inherit;box-shadow:0 8px 24px rgba(0,0,0,.25);';
-    for(const [label,action]of [[L('打开会话'),()=>void openRecent(item)],[L('从快捷栏移除'),()=>removeQuickItem(item)]]){const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');button.textContent=label;button.style.cssText='display:block;width:100%;padding:7px 9px;border:0;border-radius:4px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:12px system-ui;';button.onclick=()=>{closeRecentMenu();action();};menu.append(button);}recentMenu=menu;document.body.append(menu);const rect=menu.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(window.innerWidth-rect.width-8,x||recentBar.getBoundingClientRect().left))+'px';menu.style.top=Math.max(8,Math.min(window.innerHeight-rect.height-8,y||recentBar.getBoundingClientRect().top))+'px';
+    for(const [label,action,enabled]of [[L('打开会话'),()=>void openRecent(item),true],[quickAction.label,quickAction.select,quickAction.enabled]]){const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');button.disabled=!enabled;button.setAttribute('aria-disabled',String(!enabled));button.textContent=label;button.style.cssText='display:block;width:100%;padding:7px 9px;border:0;border-radius:4px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:12px system-ui;';button.style.opacity=enabled?'1':'.45';button.style.cursor=enabled?'pointer':'not-allowed';button.onclick=()=>{if(!enabled)return;closeRecentMenu();action();};menu.append(button);}recentMenu=menu;document.body.append(menu);const rect=menu.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(window.innerWidth-rect.width-8,x||recentBar.getBoundingClientRect().left))+'px';menu.style.top=Math.max(8,Math.min(window.innerHeight-rect.height-8,y||recentBar.getBoundingClientRect().top))+'px';
   }
-  let nativeClient=null, nativeUnsubscribe=null, disposed=false, runtimeConnecting=false,uiRefreshTimer=null;
-  const spinCSS=document.createElement('style');spinCSS.textContent='.diy-runtime-indicator{display:inline-block;width:7px;height:7px;border-radius:50%;background:#60a5fa;box-shadow:0 0 0 2px rgba(96,165,250,.18);flex:0 0 auto;margin-left:auto;}';document.head.append(spinCSS);
-  function runtimeType(id){
-    const row=document.querySelector('[data-app-action-sidebar-thread-id="local:'+CSS.escape(nativeThreadKey({id}))+'"]');
-    const summaryProps=props(row,p=>p.threadSummary);
-    const statusProps=props(row,p=>p.statusState);
-    const domType=summaryProps?.threadSummary?.threadRuntimeStatus?.type||statusProps?.statusState?.type;
-    if(domType)return domType;
-    if(nativeClient){
-      const cached=nativeClient.getCachedConversations().find(c=>c.id===id);
-      const summary=nativeClient.threadStore?.getThreadSummaries?.().find(c=>c.conversationId===id);
-      return (summary?.threadRuntimeStatus||cached?.threadRuntimeStatus)?.type;
-    }
-  }
-  function isRuntimeActive(type){return type==='active'||type==='loading'||type==='running';}
-  function isRunning(id){return isRuntimeActive(runtimeType(id));}
-  function runtimeTypesFor(items){
-    const types=new Map(),wanted=new Set(items.map(item=>item.id));
-    if(nativeClient){
-      const cache=new Map();for(const item of nativeClient.getCachedConversations?.()||[]){cache.set(item.id,item);if(typeof item.sessionId==='string'&&item.sessionId)cache.set(item.sessionId,item);if(item.sessionId&&item.sessionId!==item.id)recentThreadAliases.set(item.sessionId,{clientThreadId:item.id,lastSeen:Date.now()});}
-      for(const [id,item]of cache){let execution;try{execution=nativeClient.getThreadExecutionState?.(item.id);}catch{}const type=runtimeStateFromCache(item,null,execution);if(wanted.has(id)&&type)types.set(id,type);}
-      for(const item of nativeClient.threadStore?.getThreadSummaries?.()||[]){const cached=cache.get(item.conversationId),id=cached?.sessionId||item.conversationId;let execution;try{execution=nativeClient.getThreadExecutionState?.(cached?.id||item.conversationId);}catch{}const type=runtimeStateFromCache(cached,item,execution);if(wanted.has(id)&&type)types.set(id,type);}
-    }
-    const rows=new Map([...document.querySelectorAll('[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id]')].map(row=>[row.getAttribute('data-app-action-sidebar-thread-id')?.replace(/^local:/,''),row]));
-    for(const item of items){const row=rows.get(nativeThreadKey(item));if(!row)continue;const summaryProps=props(row,p=>p.threadSummary),statusProps=props(row,p=>p.statusState),type=summaryProps?.threadSummary?.threadRuntimeStatus?.type||(!nativeClient?statusProps?.statusState?.type:null);if(isRuntimeActive(statusProps?.statusState?.type))types.set(item.id,'active');else if(type&&!types.has(item.id))types.set(item.id,type);}
-    return types;
-  }
-  const observedActive=new Set(previousRunningIds);
-  try{const saved=JSON.parse(localStorage.getItem('diy-observed-running-v1')||'[]');if(Array.isArray(saved))for(const id of saved)if(typeof id==='string')observedActive.add(id);}catch{}
-  let completedRecent={};try{completedRecent=JSON.parse(localStorage.getItem('diy-completed-recent')||'{}');if(!completedRecent||Array.isArray(completedRecent)||typeof completedRecent!=='object')completedRecent={};}catch{}
-  function markCompletedViewed(id){
-    const entry=completedRecent[id];if(!entry||entry.viewed)return false;entry.viewed=true;
-    try{localStorage.setItem('diy-completed-recent',JSON.stringify(completedRecent));}catch{}return true;
-  }
-  function updateCompleted(items,runtimeTypes,activeId){
-    let changed=false;const completedNow=[];
-    for(const item of items){const type=runtimeTypes.get(item.id);
-      if(isRuntimeActive(type)){observedActive.add(item.id);if(completedRecent[item.id]){delete completedRecent[item.id];changed=true;}}
-      else if(type==='idle'){
-        const wasRunning=observedActive.delete(item.id);let nativeUnread=false;try{nativeUnread=!!nativeClient?.getThreadHasUnreadTurn?.(nativeThreadKey(item));}catch{}
-        if(wasRunning||(!completedRecent[item.id]&&nativeUnread)){completedRecent[item.id]={id:item.id,projectId:item.projectId,completedAt:Date.now(),viewed:item.id===activeId&&document.visibilityState==='visible'&&document.hasFocus()};completedNow.push(item.id);changed=true;}
-      }else if(typeof type==='string'&&/error|fail|interrupt/i.test(type)){observedActive.delete(item.id);if(completedRecent[item.id]){delete completedRecent[item.id];changed=true;}}
-    }
-    const valid=new Set(items.map(item=>item.id));for(const id of observedActive)if(!valid.has(id))observedActive.delete(id);try{const saved=JSON.stringify([...observedActive]);if(localStorage.getItem('diy-observed-running-v1')!==saved)localStorage.setItem('diy-observed-running-v1',saved);}catch{}
-    if(changed){const entries=Object.entries(completedRecent).sort((a,b)=>(b[1].completedAt||0)-(a[1].completedAt||0));let viewed=0;completedRecent=Object.fromEntries(entries.filter(([,entry])=>!entry.viewed||viewed++<100));try{localStorage.setItem('diy-completed-recent',JSON.stringify(completedRecent));}catch{}}return completedNow;
-  }
+
   let initialModulePromise=null;
   async function loadInitialModule(){
     if(initialModulePromise)return initialModulePromise;
     initialModulePromise=(async()=>{
-      const indexScript=[...document.scripts].map(script=>script.src).find(src=>/\/assets\/index-[^/]+\.js(?:$|[?#])/.test(src));
-      if(!indexScript)throw new Error('app bundle unavailable');
-      const source=await (await fetch(indexScript)).text();
-      const match=source.match(/["'`](?:\.\/)?(app-initial-[^"'`]+\.js)["'`]/);
-      if(!match)throw new Error('app initial bundle unavailable');
-      return import(new URL(match[1],indexScript).href);
+      const scripts=[...document.scripts].map(script=>script.src).filter(src=>/\/assets\/[^/]+\.js(?:$|[?#])/.test(src));
+      const indexScript=scripts.find(src=>/\/index-[^/]+\.js(?:$|[?#])/.test(src));
+      if(indexScript){
+        const source=await (await fetch(indexScript)).text();
+        const match=source.match(/["'\x60](?:\.\/)?(app-initial-[^"'\x60]+\.js)["'\x60]/);
+        if(match)return import(new URL(match[1],indexScript).href);
+      }
+      // Read existing Rspack exports without executing module factories.
+      for(const url of scripts.slice().reverse()){
+        const source=await (await fetch(url)).text();
+        if(!source.includes('__webpack_require__')||source.includes('export const __webpack_modules__='))continue;
+        const entry=await import(url),cache=entry.__webpack_require__?.c;
+        if(!cache)continue;
+        const exports=[],nativeModuleGroups=[];
+        for(const module of Object.values(cache))try{const group=Object.values(module.exports||{});exports.push(...group);nativeModuleGroups.push(group);}catch{}
+        if(exports.length){const merged=Object.fromEntries([...new Set(exports)].map((value,index)=>[index,value]));Object.defineProperty(merged,'nativeModuleGroups',{value:nativeModuleGroups});return merged;}
+      }
+      throw new Error('app module cache unavailable');
     })().catch(error=>{initialModulePromise=null;throw error;});
     return initialModulePromise;
   }
@@ -613,6 +593,24 @@
     }
     return null;
   }
+  async function findNativeRequestClient(){
+    const module=await loadInitialModule();
+    const readers=Object.values(module).filter(value=>{
+      if(typeof value!=='function'||value.length!==2)return false;
+      try{const code=Function.prototype.toString.call(value);return code.includes('.forHost(')&&code.includes('.rpc')&&code.includes('.watch(');}catch{return false;}
+    });
+    if(readers.length!==1)return null;
+    const roots=[document.getElementById('app-shell-sidebar'),visibleComposer()].filter(Boolean),seen=new Set();
+    for(const root of roots)for(let fiber=currentNativeFiber(root),depth=0;fiber&&depth<180&&!seen.has(fiber);fiber=fiber.return,depth++){
+      seen.add(fiber);
+      for(let hook=fiber.memoizedState,count=0;hook&&count<200;hook=hook.next,count++){
+        const handle=hook.memoizedState?.current;
+        if(typeof handle?.get!=='function'||typeof handle.watch!=='function'||!(handle.chain instanceof Map))continue;
+        try{const client=readers[0](handle,'local');if(typeof client?.sendRequest==='function')return client;}catch{}
+      }
+    }
+    return null;
+  }
   let runtimeLastAttempt=0;
   async function connectRuntime(){
     if(runtimeConnecting||nativeClient||disposed||Date.now()-runtimeLastAttempt<2000)return;
@@ -627,112 +625,103 @@
         if(typeof client.events.addAnyConversationMetaCallback==='function')cleanups.push(client.events.addAnyConversationMetaCallback(refresh));
         if(typeof client.events.addTurnCompletedListener==='function')cleanups.push(client.events.addTurnCompletedListener(refresh));
       }else cleanups.push(client.subscribe(refresh));
-      nativeClient=client;nativeUnsubscribe=()=>{for(const cleanup of cleanups)if(typeof cleanup==='function')cleanup();};recentSignature='';scheduleUIRefresh();
+      nativeClient=client;nativeUnsubscribe=()=>{for(const cleanup of cleanups)if(typeof cleanup==='function')cleanup();};scheduleUIRefresh();
     }catch{}finally{runtimeConnecting=false;}
   }
 
-  const recentProjectsSection=document.createElement('section');recentProjectsSection.id='diy-recent-projects';recentProjectsSection.setAttribute('aria-label',L('最近项目'));recentProjectsSection.style.cssText='display:flex;flex-direction:column;margin:4px 0 6px;';
-  const recentProjectsTitle=document.createElement('div');recentProjectsTitle.textContent=L('最近项目');recentProjectsTitle.title=L('按主动使用排序；后台运行不会改变顺序');recentProjectsTitle.style.cssText='padding:5px 8px;opacity:.6;font:500 13px system-ui;';
-  const recentProjectsList=document.createElement('div');recentProjectsList.setAttribute('role','list');recentProjectsSection.append(recentProjectsTitle,recentProjectsList);
-  const recentProjectOpen=new Set(),projectRows=new Map();let projectSignature='';
-  function recentProjectThreads(id){return (window.__diySidebarRecent||[]).filter(item=>item.projectId===id).sort((a,b)=>(usageState.threads[b.id]?.usedAt||b.lastUsed||b.createdAt||0)-(usageState.threads[a.id]?.usedAt||a.lastUsed||a.createdAt||0));}
-  function projectPreviewRow(item){
-    const button=document.createElement('button');button.type='button';button.dataset.diyProjectThreadId=item.id;button.className='sidebar-item hover:bg-primary-ghost-hover';button.style.cssText='display:block;width:100%;min-width:0;padding:5px 8px 5px 30px;border:0;border-radius:5px;text-align:left;color:inherit;background:transparent;font:12px system-ui;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-    button.onclick=()=>{const current=(window.__diySidebarRecent||[]).find(entry=>entry.id===button.dataset.diyProjectThreadId);if(current)void openRecent(current);};button.oncontextmenu=event=>{const current=(window.__diySidebarRecent||[]).find(entry=>entry.id===button.dataset.diyProjectThreadId);if(current)void showRecentMenu(event,current);};return button;
-  }
-  function mountRecentProjects(){
-    const root=document.getElementById('app-shell-sidebar');if(!root){recentProjectsSection.remove();return;}
-    const pinned=[...root.querySelectorAll('[data-app-action-sidebar-section-toggle]')].find(e=>/^(置顶|Pinned)$/i.test(e.textContent.trim())),section=pinned?.closest('[class*="group/nav-section-title"]')?.parentElement;
-    const priority=[...root.querySelectorAll('[role="list"][class*="priority-list"]')].find(node=>!node.closest('#diy-recent-projects'));
-    const nativeList=priority||[...root.querySelectorAll('[role="list"]')].find(node=>!node.closest('#diy-recent-projects')&&node.querySelector('[data-app-action-sidebar-thread-row]'));
-    if(section?.parentElement){if(section.nextElementSibling!==recentProjectsSection)section.insertAdjacentElement('afterend',recentProjectsSection);}
-    else if(nativeList?.parentElement){if(nativeList.previousElementSibling!==recentProjectsSection)nativeList.insertAdjacentElement('beforebegin',recentProjectsSection);}
-    else{recentProjectsSection.remove();return;}
-    if(window.__diySidebarSnapshotReady!==true)return;
-    const items=deriveRecentProjects(window.__diySidebarProjects||[],window.__diySidebarRecent||[],usageState);
-    const signature=JSON.stringify([uiLanguage,items.map(item=>({id:item.id,name:item.name,threadId:item.threadId,open:recentProjectOpen.has(item.id),threads:recentProjectOpen.has(item.id)?recentProjectThreads(item.id).slice(0,5).map(t=>[t.id,t.title]):null}))]);if(signature===projectSignature)return;projectSignature=signature;
-    const keep=new Set(items.map(item=>item.id));for(const [id,record]of projectRows)if(!keep.has(id)){record.row.remove();projectRows.delete(id);recentProjectOpen.delete(id);}
-    items.forEach((item,index)=>{
-      let record=projectRows.get(item.id);
-      if(!record){
-        const row=document.createElement('div');row.setAttribute('role','listitem');row.dataset.diyRecentProjectId=item.id;
-        const head=document.createElement('div');head.style.cssText='display:flex;align-items:center;min-width:0;';
-        const toggle=document.createElement('button');toggle.type='button';toggle.style.cssText='flex:0 0 22px;width:22px;height:28px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font:12px system-ui;';toggle.onclick=event=>{event.stopPropagation();if(recentProjectOpen.has(item.id))recentProjectOpen.delete(item.id);else recentProjectOpen.add(item.id);projectSignature='';mountRecentProjects();};
-        const open=document.createElement('button');open.type='button';open.dataset.diyRecentProjectOpenId=item.id;open.className='sidebar-item hover:bg-primary-ghost-hover';open.style.cssText='display:flex;align-items:center;gap:7px;flex:1;min-width:0;text-align:left;padding:5px 8px 5px 0;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer;font:inherit;';
-        const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('width','16');icon.setAttribute('height','16');icon.setAttribute('aria-hidden','true');icon.style.flexShrink='0';const folder=document.createElementNS('http://www.w3.org/2000/svg','path');folder.setAttribute('d','M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10H3Z');folder.setAttribute('fill','none');folder.setAttribute('stroke','currentColor');folder.setAttribute('stroke-width','1.5');icon.append(folder);
-        const label=document.createElement('span');label.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';open.append(icon,label);
-        open.onclick=()=>{const current=deriveRecentProjects(window.__diySidebarProjects||[],window.__diySidebarRecent||[],usageState).find(p=>p.id===item.id);if(!current)return;const thread=(window.__diySidebarRecent||[]).find(t=>t.id===current.threadId&&t.projectId===current.id);recordActiveUse({projectId:current.id,id:thread?.id});if(thread)void openRecent(thread);else void createProjectConversation({projectId:current.id}).catch(()=>{open.title=L('当前客户端导航接口不可用，请从原生侧栏打开会话。');});};
-        open.oncontextmenu=event=>{const header=projectHeaderFor({projectId:item.id,project:item.name});if(header){event.preventDefault();event.stopPropagation();header.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,clientX:event.clientX,clientY:event.clientY}));}};
-        const list=document.createElement('div');list.setAttribute('role','list');head.append(toggle,open);row.append(head,list);record={row,toggle,open,label,list};projectRows.set(item.id,record);recentProjectsList.append(row);
-      }
-      record.label.textContent=item.name;record.open.title=item.name+' · '+L('打开最近使用的会话');record.open.setAttribute('aria-label',record.open.title);const opened=recentProjectOpen.has(item.id);record.toggle.textContent=opened?'▾':'▸';record.toggle.setAttribute('aria-expanded',String(opened));record.toggle.setAttribute('aria-label',L(opened?'收起项目会话':'展开项目会话')+' · '+item.name);record.list.hidden=!opened;
-      if(opened){
-        const threads=recentProjectThreads(item.id),visible=threads.slice(0,5),existing=new Map([...record.list.querySelectorAll('[data-diy-project-thread-id]')].map(button=>[button.dataset.diyProjectThreadId,button])),ids=new Set(visible.map(t=>t.id));for(const [id,button]of existing)if(!ids.has(id))button.remove();record.list.querySelector('[data-diy-project-more]')?.remove();record.list.querySelector('[data-diy-project-empty]')?.remove();
-        visible.forEach((thread,i)=>{const button=existing.get(thread.id)||projectPreviewRow(thread);button.textContent=thread.title;button.title=thread.title;if(record.list.children[i]!==button)record.list.insertBefore(button,record.list.children[i]||null);});
-        if(!threads.length){const empty=document.createElement('div');empty.dataset.diyProjectEmpty='';empty.textContent=L('暂无会话；点击项目名称新建');empty.style.cssText='padding:5px 8px 5px 30px;font:12px system-ui;opacity:.55;';record.list.append(empty);}else if(threads.length>5){const more=document.createElement('button');more.type='button';more.dataset.diyProjectMore='';more.textContent=L('更多会话')+' ('+threads.length+')';more.style.cssText='padding:5px 8px 5px 30px;border:0;background:transparent;color:inherit;opacity:.65;cursor:pointer;font:11px system-ui;';more.onclick=()=>openMoreMenu(item.id);record.list.append(more);}
-      }
-      if(recentProjectsList.children[index]!==record.row)recentProjectsList.insertBefore(record.row,recentProjectsList.children[index]||null);
-    });
-  }
-  async function openRecent(item){
-    recordActiveUse(item);dismissedRecent.delete(item.id);delete dismissedAt[item.id];saveDismissed();
-    const row=document.querySelector('[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id="local:'+CSS.escape(nativeThreadKey(item))+'"]');
-    const navigation=props(row,p=>typeof p.href==='string'&&typeof p.onClick==='function'&&p.statusState);
-    if(navigation){try{await navigation.onClick();recentBar.title='';return;}catch{}}
-    const href=navigation?.href||'/local/'+encodeURIComponent(nativeThreadKey(item));
-    try{await sendHostMessage({type:'navigate-to-route',path:href});recentBar.title='';}
-    catch{recentBar.title=L('当前客户端导航接口不可用，请从原生侧栏打开会话。');}
-  }
-  let historyPanelWidth=320;try{let stored=localStorage.getItem('diy-history-panel-width');if(!localStorage.getItem('diy-history-panel-width-0412-migrated')){if(stored==='240'){localStorage.removeItem('diy-history-panel-width');stored=null;}localStorage.setItem('diy-history-panel-width-0412-migrated','1');}if(stored!==null&&stored.trim()!==''){const saved=Number(stored);if(Number.isFinite(saved))historyPanelWidth=saved;}}catch{}
-  function clampHistoryPanelWidth(value){return Math.max(240,Math.min(Math.min(680,Math.floor(window.innerWidth*.58)),Math.round(value)));}
-  const historyContainer=document.createElement('aside');historyContainer.id='diy-input-history-panel';historyContainer.setAttribute('aria-label',L('当前会话历史提问'));historyContainer.style.cssText='position:relative;display:flex;min-width:0;height:100%;overflow:hidden;border-left:1px solid color-mix(in srgb,currentColor 14%,transparent);background:var(--color-background);color:inherit;font:inherit;';
-  function mountHistoryControls(docked,hideSettings=false){
-    if(docked){
-      if(usageBox.parentElement!==historyFooter)historyFooter.prepend(usageBox);
-      if(panel.parentElement!==historyFooter)historyFooter.append(panel);
-      if(historyCollapseButton.parentElement!==historyFooter)historyFooter.append(historyCollapseButton);
-      for(const key of ['position','left','top'])usageBox.style.removeProperty(key);usageBox.style.flex='1 1 auto';usageBox.style.removeProperty('width');usageBox.style.removeProperty('height');usageBox.style.removeProperty('overflow');
-      panel.style.cssText='position:relative;display:flex;flex:0 0 auto;align-items:stretch;z-index:4;font:11px system-ui;';
-      settingsButton.style.height='100%';mountUsageBox();return;
+  // BEGIN QUICKBAR LATEST MESSAGE
+  let recentBottomJump=null,recentNavigationRequest=0;
+  function cancelRecentBottomJump(){recentBottomJump?.cancel();recentBottomJump=null;}
+  function recentThreadTimeline(id){
+    const surface=mainContentSurface();if(!surface)return null;
+    for(const timeline of surface.querySelectorAll('[data-app-action-timeline-scroll],.thread-scroll-container')){
+      if(!liveContentElement(timeline))continue;
+      const owner=props(timeline,p=>typeof p.conversationId==='string');
+      // The new route can be selected while the previous transcript is still mounted.
+      if(owner&&owner.conversationId!==id)continue;
+      if(owner?.isTranscriptVisible===false)continue;
+      return {timeline,loading:!!(owner?.isThreadHistoryLoading||owner?.isResuming)};
     }
-    if(quickBarEnabled){
-      if(usageBox.parentElement!==recentDock)recentDock.prepend(usageBox);
-      usageBox.style.position='absolute';usageBox.style.left='-155px';usageBox.style.top='0';usageBox.style.flex='none';usageBox.style.width='150px';usageBox.style.height='51px';usageBox.style.overflow='hidden';mountUsageBox();
-    }else usageBox.remove();
-    if(panel.parentElement!==document.body)document.body.append(panel);
-    panel.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;font:11px system-ui;';
-    if(hideSettings)panel.style.display='none';
-    settingsButton.style.removeProperty('height');
+    return null;
   }
-  function applyHistoryPanelWidth(value,persist=false){historyPanelWidth=clampHistoryPanelWidth(value);historyContainer.style.flex='0 0 '+historyPanelWidth+'px';historyContainer.style.width=historyPanelWidth+'px';document.querySelector('.diy-output-panel-right-bridge')?.style.setProperty('--diy-output-panel-shift',historyPanelWidth+'px');if(persist)try{localStorage.setItem('diy-history-panel-width',String(historyPanelWidth));}catch{}}
-  const historyResizeHandle=document.createElement('div');historyResizeHandle.setAttribute('role','separator');historyResizeHandle.setAttribute('aria-label',L('拖拽调整右侧会话栏宽度'));historyResizeHandle.setAttribute('aria-orientation','vertical');historyResizeHandle.tabIndex=0;historyResizeHandle.style.cssText='position:absolute;left:0;top:0;bottom:0;z-index:3;width:7px;transform:translateX(-3px);cursor:col-resize;touch-action:none;background:transparent;transition:background-color .12s;';
-  let resizingHistoryPanel=false,historyResizePointer=0,historyResizeStartX=0,historyResizeStartWidth=0;
-  historyResizeHandle.onpointerdown=event=>{if(event.button!==0)return;event.preventDefault();event.stopPropagation();resizingHistoryPanel=true;historyResizePointer=event.pointerId;historyResizeStartX=event.clientX;historyResizeStartWidth=historyPanelWidth;historyResizeHandle.setPointerCapture(event.pointerId);historyResizeHandle.style.background='#3b82f688';document.body.style.cursor='col-resize';document.body.style.userSelect='none';};
-  historyResizeHandle.onpointermove=event=>{if(!resizingHistoryPanel||event.pointerId!==historyResizePointer)return;applyHistoryPanelWidth(historyResizeStartWidth+historyResizeStartX-event.clientX);};
-  historyResizeHandle.onpointerup=historyResizeHandle.onpointercancel=event=>{if(!resizingHistoryPanel||event.pointerId!==historyResizePointer)return;resizingHistoryPanel=false;try{historyResizeHandle.releasePointerCapture(event.pointerId);}catch{}historyResizeHandle.style.background='transparent';document.body.style.removeProperty('cursor');document.body.style.removeProperty('user-select');applyHistoryPanelWidth(historyPanelWidth,true);};
-  historyResizeHandle.onmouseenter=()=>{if(!resizingHistoryPanel)historyResizeHandle.style.background='#3b82f644';};historyResizeHandle.onmouseleave=()=>{if(!resizingHistoryPanel)historyResizeHandle.style.background='transparent';};
-  historyResizeHandle.onkeydown=event=>{if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;event.preventDefault();applyHistoryPanelWidth(historyPanelWidth+(event.key==='ArrowLeft'?20:-20),true);};
-  historyContainer.append(historyResizeHandle,historyPanel);
-  function setHistoryCollapsed(value,persist=false){
-    historyCollapsed=!!value;
-    historyCollapseButton.title=L(historyCollapsed?'展开历史提问栏':'收起历史提问栏');historyCollapseButton.setAttribute('aria-label',historyCollapseButton.title);historyCollapseButton.setAttribute('aria-expanded',String(!historyCollapsed));
-    if(persist)try{localStorage.setItem('diy-history-panel-collapsed',historyCollapsed?'on':'off');}catch{}
-    mountInputHistoryPanel();
+  function queueRecentBottomJump(id,fromId){
+    cancelRecentBottomJump();
+    const started=Date.now(),job={timer:null,timeline:null,matched:false,stableSince:0,height:0,cancelled:false,cancel:null};
+    const events=['wheel','touchstart','pointerdown','keydown'];
+    const cancel=()=>{
+      if(job.cancelled)return;job.cancelled=true;clearTimeout(job.timer);
+      for(const type of events)window.removeEventListener(type,onIntent,true);
+      if(recentBottomJump===job)recentBottomJump=null;
+    };
+    function onIntent(event){
+      if(event.type==='keydown'&&!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))return;
+      const target=event.target;
+      if(target?.closest?.('input,textarea,[contenteditable="true"],[data-codex-composer]'))return;
+      if(target===document.body||job.timeline?.contains(target)||mainContentSurface()?.contains(target))cancel();
+    }
+    job.cancel=cancel;recentBottomJump=job;
+    for(const type of events)window.addEventListener(type,onIntent,{capture:true,passive:true});
+    const tick=()=>{
+      if(job.cancelled)return;
+      if(disposed||Date.now()-started>=10000){cancel();return;}
+      const selected=selectedThreadId();
+      if(selected!==id){
+        if(job.matched||(selected&&selected!==fromId)){cancel();return;}
+      }else{
+        const target=recentThreadTimeline(id);
+        if(target){
+          const {timeline,loading}=target;job.matched=true;
+          if(job.timeline!==timeline){job.timeline=timeline;job.stableSince=0;job.height=0;}
+          const root=timeline.closest('[data-request-input-activity-root]')||timeline.parentElement;
+          const button=[...(root?.querySelectorAll('button')||[])].find(node=>node.classList.contains('group/scroll-to-bottom'));
+          // Prefer the native action: it also resets the response spacer and follow mode.
+          const atLatest=button?button.getAttribute('aria-hidden')==='true':timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<=2;
+          if(!atLatest){
+            if(button&&!button.disabled)button.click();
+            else timeline.scrollTo({top:timeline.scrollHeight,behavior:'instant'});
+            job.stableSince=0;
+          }
+          if(loading||job.height!==timeline.scrollHeight){job.height=timeline.scrollHeight;job.stableSince=0;}
+          if(atLatest&&!loading){
+            if(!job.stableSince)job.stableSince=Date.now();
+            if(Date.now()-job.stableSince>=1200){cancel();return;}
+          }
+        }
+      }
+      job.timer=setTimeout(tick,100);
+    };
+    job.timer=setTimeout(tick,0);
   }
-  setHistoryCollapsed(historyCollapsed);
-  function syncOutputPanelRightBridge(){
-    const thread=document.querySelector('[class~="group/realtime-voice-thread"]'),panelOpen=rightPanelEnabled&&!historyCollapsed&&historyContainer.isConnected;
-    const outputNode=panelOpen?[...document.querySelectorAll('[class~="group/summary-panel"]')].find(node=>/(?:输出内容|Output(?: content)?)/i.test(node.textContent||'')&&node.getClientRects().length>0&&!node.closest('[aria-hidden="true"]')):null;
-    let origin=outputNode;while(origin&&!origin.classList.contains('origin-top-right'))origin=origin.parentElement;
-    for(const stale of document.querySelectorAll('.diy-output-panel-right-bridge'))if(stale!==thread){stale.classList.remove('diy-output-panel-right-bridge');stale.style.removeProperty('--diy-output-panel-shift');}
-    for(const stale of document.querySelectorAll('.diy-output-panel-right-portal'))if(stale!==origin)stale.classList.remove('diy-output-panel-right-portal');
-    if(thread&&origin){thread.classList.add('diy-output-panel-right-bridge');thread.style.setProperty('--diy-output-panel-shift',historyPanelWidth+'px');origin.classList.add('diy-output-panel-right-portal');}
-    else if(thread){thread.classList.remove('diy-output-panel-right-bridge');thread.style.removeProperty('--diy-output-panel-shift');}
+  // END QUICKBAR LATEST MESSAGE
+
+  async function openRecent(item){
+    cancelRecentBottomJump();const request=++recentNavigationRequest,fromId=selectedThreadId();
+    const conversations=nativeClient?.getCachedConversations?.()||[],mainKey=resolveMainThreadId(item.id,conversations);
+    if(!mainKey){recentBar.title=L('当前客户端导航接口不可用，请从原生侧栏打开会话。');return;}
+    const main=indexMainConversations(conversations).get(mainKey);
+    let mainId=main?.sessionId||mainKey;
+    // A just-created main chat can still have a temporary row ID before persistence.
+    if(mainId.startsWith('client-new-thread:')){
+      const draftRow=document.querySelector('[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id="local:'+CSS.escape(mainKey)+'"]');
+      const navigation=props(draftRow,p=>typeof p.href==='string'&&typeof p.onClick==='function'&&p.statusState),parts=navigation?.href?.split('/');
+      if(parts?.[1]==='local'&&parts[2])try{mainId=decodeURIComponent(parts[2].split(/[?#]/)[0]);}catch{}
+    }
+    const path='/local/'+encodeURIComponent(mainId);
+    try{
+      const router=findViewRouter();
+      // Explicit root route clears child-view navigation state, query and fragment.
+      if(router)await router.navigate(path);
+      else{
+        const row=document.querySelector('[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id="local:'+CSS.escape(nativeThreadKey({id:mainId}))+'"]');
+        const navigation=props(row,p=>p.href===path&&typeof p.onClick==='function'&&p.statusState);
+        if(!navigation)throw new Error('main conversation navigation unavailable');
+        await navigation.onClick();
+      }
+      if(request!==recentNavigationRequest||disposed)return;
+      queueRecentBottomJump(mainId,fromId);recentBar.title='';
+    }catch{if(request===recentNavigationRequest)recentBar.title=L('当前客户端导航接口不可用，请从原生侧栏打开会话。');}
   }
-  let outputPanelBridgeTimer=null;
-  function queueOutputPanelBridgeSync(){if(outputPanelBridgeTimer!==null)return;outputPanelBridgeTimer=setTimeout(()=>{outputPanelBridgeTimer=null;if(!disposed)syncOutputPanelRightBridge();},0);}
-  function onOutputPanelBridgeKey(event){if(event.key==='Escape')queueOutputPanelBridgeSync();}
-  document.addEventListener('pointerdown',queueOutputPanelBridgeSync,true);document.addEventListener('click',queueOutputPanelBridgeSync,true);window.addEventListener('keydown',onOutputPanelBridgeKey,true);window.addEventListener('blur',queueOutputPanelBridgeSync);
+
   function liveContentElement(element){
     if(!element?.isConnected||element.closest('[inert],[hidden],[aria-hidden="true"]'))return false;
     try{if(typeof element.checkVisibility==='function'&&!element.checkVisibility({checkVisibilityCSS:true}))return false;}catch{}
@@ -747,24 +736,54 @@
     const content=candidates.filter(node=>node.closest('main')||node.getAttribute('role')==='tabpanel'||node.getBoundingClientRect().height>window.innerHeight*.5);
     return content.sort((a,b)=>b.getBoundingClientRect().height-a.getBoundingClientRect().height)[0]||[...document.querySelectorAll('main[data-app-shell-main-surface],main')].find(liveContentElement)||null;
   }
-  function mountInputHistoryPanel(){
-    if(!rightPanelEnabled){historyContainer.remove();historyExpandButton.remove();mountHistoryControls(false);syncOutputPanelRightBridge();return;}
-    const main=mainContentSurface();
-     if(!main?.parentElement){historyContainer.remove();historyExpandButton.remove();mountHistoryControls(false);syncOutputPanelRightBridge();return;}
-    if(historyCollapsed){historyContainer.remove();mountHistoryControls(false,true);if(historyExpandButton.parentElement!==document.body)document.body.append(historyExpandButton);syncOutputPanelRightBridge();return;}
-    historyExpandButton.remove();
-    applyHistoryPanelWidth(historyPanelWidth);
-    if(historyContainer.parentElement!==main.parentElement)main.insertAdjacentElement('afterend',historyContainer);
-    mountHistoryControls(true);
-    syncOutputPanelRightBridge();
-  }
-  let recentBarLastRect=null,recentBarParked=false,cachedComposerSurface=null,anchorRectFrame=0;
-  function queueAnchorRect(){if(anchorRectFrame)return;anchorRectFrame=requestAnimationFrame(()=>{anchorRectFrame=0;if(disposed||!recentDock.isConnected||recentBarParked)return;const rect=recentDock.getBoundingClientRect();if(rect.width&&rect.height)recentBarLastRect={left:rect.left,top:rect.top,width:rect.width};});}
-  const anchorResizeObserver=new ResizeObserver(queueAnchorRect);anchorResizeObserver.observe(recentDock);
-  window.addEventListener('resize',queueAnchorRect);
 
+  let recentBarLastRect=null,recentBarParked=false,cachedComposerSurface=null,anchorRectFrame=0;
+  function queueAnchorRect(){if(anchorRectFrame)return;anchorRectFrame=requestAnimationFrame(()=>{
+    anchorRectFrame=0;if(disposed||!recentDock.isConnected||recentBarParked)return;
+    const rect=recentDock.getBoundingClientRect();if(!rect.width||!rect.height)return;
+    recentBarLastRect={left:rect.left,top:rect.top,width:rect.width};
+    const inline=rect.left<170;if(recentDock.hasAttribute('data-diy-inline-tools')!==inline)recentDock.toggleAttribute('data-diy-inline-tools',inline);
+    const height=Math.max(120,Math.min(300,rect.top-16,Math.max(200,(cachedComposerSurface?.getBoundingClientRect().height||140)+90)));
+    const value=Math.round(height)+'px';if(recentDock.style.getPropertyValue('--diy-favorites-height')!==value)recentDock.style.setProperty('--diy-favorites-height',value);
+  });}
+  const anchorResizeObserver=new ResizeObserver(queueAnchorRect);anchorResizeObserver.observe(recentDock);listen(window,'resize',queueAnchorRect);
+  let quickbarRequestCollapsed=false,quickbarSettingsCollapsed=false,requestQuickbarScroll=0;
+  function currentThreadHasComposerRequest(){
+    const activeId=selectedThreadId();
+    // Only inspect the displayed chat, never requests waiting in background chats.
+    if(activeId)try{
+      const nativeId=nativeThreadKey({id:activeId});
+      const requests=typeof nativeClient?.getConversationRequests==='function'
+        ?nativeClient.getConversationRequests(nativeId)
+        :nativeClient?.getCachedConversations?.().find(chat=>chat.id===nativeId||chat.sessionId===activeId)?.requests;
+      if(hasPendingComposerRequest(requests))return true;
+    }catch{} // Native APIs can change; visible request cards also cover new request kinds.
+    for(const card of document.querySelectorAll('[data-codex-composer-request],[data-codex-composer-request-navigation],[data-request-input-other-row],[data-request-input-skip]')){
+      if(card.closest(pluginSelector))continue;
+      // Native request wrappers use display:contents and have no rect of their own.
+      if(!liveContentElement(card)&&![...card.querySelectorAll('*')].some(liveContentElement))continue;
+      if(card.hasAttribute('data-codex-composer-request')||card.hasAttribute('data-codex-composer-request-navigation')||props(card,p=>Array.isArray(p.questionAndOptions)&&p.questionAndOptions.length>0&&typeof p.onSubmit==='function'))return true;
+    }
+    return false;
+  }
+  function nativeSettingsOpen(){
+    const path=findViewRouter()?.state?.location?.pathname||location.pathname;
+    return /^\/settings(?:\/|$)/.test(path);
+  }
+  function syncQuickbarVisibility(){
+    const settings=nativeSettingsOpen(),request=!settings&&currentThreadHasComposerRequest();
+    if(settings===quickbarSettingsCollapsed&&request===quickbarRequestCollapsed)return;
+    const collapsed=settings||request,wasCollapsed=quickbarSettingsCollapsed||quickbarRequestCollapsed;
+    if(collapsed&&!wasCollapsed){requestQuickbarScroll=recentBar.scrollLeft;closeRecentMenu();}
+    quickbarSettingsCollapsed=settings;quickbarRequestCollapsed=request;
+    // Temporary native-settings/request avoidance never changes the saved preference.
+    recentDock.toggleAttribute('data-diy-settings-collapsed',settings);
+    recentDock.toggleAttribute('data-diy-request-collapsed',request);
+    if(!collapsed&&wasCollapsed)recentBar.scrollLeft=requestQuickbarScroll;
+  }
   function mountRecentBarAnchor(){
-    if(!quickBarEnabled)return false;
+    syncQuickbarVisibility();
+    if(quickbarRequestCollapsed||quickbarSettingsCollapsed)return false;
     if(!recentBarParked&&liveContentElement(cachedComposerSurface)&&cachedComposerSurface.nextElementSibling===recentDock)return true;
     const input=visibleComposer();
     const surface=input?.closest('[data-composer-surface-variant]');cachedComposerSurface=surface;
@@ -791,61 +810,594 @@
     const id=routeId||document.querySelector('[data-app-action-sidebar-thread-active="true"]')?.getAttribute('data-app-action-sidebar-thread-id')?.replace(/^local:/,'')||'';
     return [...recentThreadAliases].find(([,alias])=>alias.clientThreadId===id)?.[0]||id;
   }
-  function classifyQuickItem(item,type,activeId){
-    const running=isRuntimeActive(type),failed=typeof type==='string'&&/error|fail|interrupt/i.test(type),unknown=!type||type==='notLoaded',completed=type==='idle'&&!!completedRecent[item.id];
-    return {...item,state:type||'unknown',running,failed,unknown,completed,viewed:completed&&!!completedRecent[item.id]?.viewed,active:item.id===activeId,lastUsed:usageState.threads[item.id]?.usedAt||item.lastUsed||item.createdAt||item.time||0};
+
+  // BEGIN NATIVE ACTIVITY BRIDGE
+  const NATIVE_ACTIVITY_CATALOG_KEY='diy-native-activity-catalog-v1';
+  let nativeActivityBridge=null,nativeActivityDiscoveryAt=0,nativeActivityProjection=null,nativeActivityCatalog=[],nativeActivityCatalogSaved='';
+  try{const saved=JSON.parse(localStorage.getItem(NATIVE_ACTIVITY_CATALOG_KEY)||'null');if(saved?.version===1&&Array.isArray(saved.items)){nativeActivityCatalog=saved.items.map(nativeActivityCatalogEntry).filter(Boolean);nativeActivityCatalogSaved=JSON.stringify({version:1,items:nativeActivityCatalog});}}catch{}
+  function currentNativeFiber(element){
+    let fiber=element?.[Object.keys(element).find(key=>key.startsWith('__reactFiber'))];const path=[];
+    for(;fiber?.return;fiber=fiber.return)path.push(fiber);
+    let current=fiber?.stateNode?.current;if(!current)return null;
+    for(const old of path.reverse()){
+      let child=current.child;while(child&&child!==old&&child!==old.alternate)child=child.sibling;
+      if(!child)return null;current=child;
+    }
+    return current;
   }
+  function nativeActivityRowDetails(){
+    const rows=[];
+    for(const row of document.querySelectorAll('#app-shell-sidebar [data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id^="local:"]')){
+      const nativeId=row.getAttribute('data-app-action-sidebar-thread-id').replace(/^local:/,'');let fiber=currentNativeFiber(row),href='';
+      for(let depth=0;fiber&&depth<30;depth++,fiber=fiber.return)if(typeof fiber.memoizedProps?.href==='string'){href=fiber.memoizedProps.href;break;}
+      let id=nativeId;const parts=href.split('/');if(parts[1]==='local'&&parts[2])try{id=decodeURIComponent(parts[2].split(/[?#]/)[0]);}catch{}
+      rows.push({id,nativeId,title:row.getAttribute('data-app-action-sidebar-thread-title')||''});
+    }
+    return rows;
+  }
+  function disposeNativeActivityBridge(){for(const cleanup of nativeActivityBridge?.cleanups||[])cleanup();nativeActivityBridge=null;}
+  function nativeActivityProjectionFiber(){
+    const list=document.querySelector('#app-shell-sidebar [role="list"][class*="priority-list"]');
+    let fiber=currentNativeFiber(list);
+    for(let depth=0;fiber&&depth<60;depth++,fiber=fiber.return)if(Array.isArray(fiber.memoizedProps?.shortcutItems))return fiber;
+    return null;
+  }
+  function saveNativeActivityCatalog(items,replace=false){
+    const incoming=items.map(nativeActivityCatalogEntry).filter(Boolean),aliases=new Map(incoming.filter(item=>item.threadEntry.conversationId).map(item=>[item.threadEntry.key,item.threadEntry.conversationId])),seen=new Set(),catalog=[];
+    for(const item of replace?incoming:[...incoming,...nativeActivityCatalog]){
+      const entry=item.threadEntry,id=entry.conversationId||aliases.get(entry.key)||entry.key;if(!id||seen.has(id))continue;seen.add(id);catalog.push(item);
+    }
+    nativeActivityCatalog=catalog;
+    try{const saved=JSON.stringify({version:1,items:catalog});if(saved!==nativeActivityCatalogSaved){localStorage.setItem(NATIVE_ACTIVITY_CATALOG_KEY,saved);nativeActivityCatalogSaved=saved;}}catch{}
+  }
+  function nativeActivityTaskSource(source){
+    if(typeof source?.atom?.read!=='function')return null;
+    let found=null;
+    // Follow the resolved native selector's own reads to the exact task projection
+    // used by the activity view. No bundle export names, copied runtime rules or writes.
+    try{source.atom.read(atom=>{
+      const value=source.scope.store.get(atom);
+      if(Array.isArray(value?.taskItems)&&value.remoteTaskAttentionStateById instanceof Map)found={scope:source.scope,atom};
+      return value;
+    });}catch{}
+    return found;
+  }
+  // BEGIN MODERN NATIVE ACTIVITY
+  let modernActivityBridge=null,modernActivityConnecting=false,modernActivityAttemptAt=0;
+  function findNativeAttentionReader(module){
+    // Discover the native sidebar's attention reader by its contract, never a build's
+    // minified export name. Calling this function retains native precedence/semantics.
+    const matches=Object.values(module).filter(value=>{
+      if(typeof value!=='function'||value.length!==2)return false;
+      let code;try{code=Function.prototype.toString.call(value);}catch{return false;}
+      return code.includes('threadRuntimeStatus')&&code.includes('.byKey.get(')&&code.includes('working:')&&code.includes('unread:');
+    });
+    return matches.length===1?matches[0]:null;
+  }
+  function findNativeActivityHandle(scope){
+    const roots=[document.getElementById('app-shell-sidebar'),document.querySelector('[data-app-action-sidebar-thread-row]'),document.querySelector('[data-app-shell-focus-area="main"]')].filter(Boolean),seen=new Set();
+    for(const root of roots)for(let fiber=currentNativeFiber(root),depth=0;fiber&&depth<180&&!seen.has(fiber);fiber=fiber.return,depth++){
+      seen.add(fiber);
+      for(let hook=fiber.memoizedState,count=0;hook&&count<200;hook=hook.next,count++){
+        const handle=hook.memoizedState?.current;
+        if(typeof handle?.get==='function'&&typeof handle.watch==='function'&&handle.chain instanceof Map&&[...handle.chain.values()].includes(scope))return handle;
+      }
+    }
+    return null;
+  }
+  function findModernActivitySource(scopes,mode){
+    let fallback=null;
+    for(const scope of scopes)for(const members of scope.familyBindings.values())for(const [key,member]of members){
+      if(typeof key!=='string'||!key.includes('"sidebarMode":"'+mode+'"'))continue;
+      const cell=member?.value,atom=(cell?.cache==='signal'?scope.signalBindings:scope.cachedBindings)?.get(cell);
+      if(!atom)continue;
+      try{
+        const value=scope.store.get(atom);if(!Array.isArray(value?.allSidebarItems))continue;
+        const source={scope,cell,atom};if(Array.isArray(value.recentRenderableThreadKeys))return source;fallback=source;
+      }catch{} // A disposed, unrelated selector must not stop discovery.
+    }
+    return fallback;
+  }
+  function findModernNativePrioritySource(module,handle,scope,mode){
+    // Only inspect read-only selectors from the loaded native activity module.
+    // Its attention indicator depends on the ordered priority records even while
+    // the activity view has never mounted. Resolve that dependency, not a DOM list.
+    const groups=module.nativeModuleGroups||[Object.values(module)];
+    for(const group of groups){
+      if(!group.some(value=>{if(typeof value!=='function')return false;try{return /item:["']activity["']/.test(Function.prototype.toString.call(value));}catch{return false;}}))continue;
+      for(const selector of group){
+        if(selector?.kind!=='readable-family'||typeof selector.resolve!=='function')continue;
+        try{
+          const cell=selector.resolve(scope,handle.chain,mode),atom=cell.resolve(scope,handle.chain);
+          let ordered=null,priority=null;
+          const result=atom.read(dependency=>{
+            const value=scope.store.get(dependency);
+            if(Array.isArray(value)&&value.every(record=>record?.item&&typeof record.needsAttention==='boolean')){
+              let taskProjection=false;
+              dependency.read(child=>{const input=scope.store.get(child);if(Array.isArray(input?.taskItems)&&input.remoteTaskAttentionStateById instanceof Map)taskProjection=true;return input;});
+              if(taskProjection){ordered=dependency;return [];}
+            }
+            // An empty indicator input allows its read-only fallback dependency
+            // to be observed even when the current tasks need attention.
+            if(ordered&&!dependency.write&&(value===null||Array.isArray(value)&&value.every(item=>item?.kind==='task'||item?.kind==='chatgpt')))priority=dependency;
+            return value;
+          });
+          if(typeof result==='boolean'&&ordered&&priority)return {scope,ordered,priority};
+        }catch{} // Unrelated selector parameters are not activity-mode parameters.
+      }
+    }
+    return null;
+  }
+  function readModernNativePriorityKeys(source){
+    if(!source)return null;
+    const priority=source.scope.store.get(source.priority);
+    const items=Array.isArray(priority)?priority:source.scope.store.get(source.ordered).map(record=>record.item);
+    return items.map(item=>item.threadEntry?.key).filter(Boolean);
+  }
+  function projectModernNativeTasks(value,get,readAttention){
+    const records=[],groups=value?.allProjectGroups||[],groupsByKey=new Map(),groupsById=new Map(groups.map(group=>[group.projectId,group]));
+    for(const group of groups)for(const key of group.threadKeys||[])groupsByKey.set(key,group);
+    for(const record of value?.allSidebarItems||[]){
+      const task=record?.task;if(task?.kind!=='local'||!task.key||isSubagentConversation(task.summary))continue;
+      const attentionState=readAttention(get,task.key);if(typeof attentionState!=='string')continue;
+      const summary=task.summary||{},conversationId=task.conversationId||summary.conversationId||null;
+      const assignments=value?.threadProjectAssignments,assignment=assignments instanceof Map?assignments.get(conversationId):assignments?.[conversationId];
+      const projectGroup=summary.workspaceKind==='projectless'?null:groupsByKey.get(task.key)||groupsById.get(assignment?.projectId)||null;
+      records.push({item:{kind:'task',attentionState,projectGroup:projectGroup?{projectId:projectGroup.projectId,label:projectGroup.label}:null,nativeSection:record.isPinned?'pinned':'recent',threadEntry:{...task,conversationId,
+        catalogTitle:task.catalogTitle||summary.title||'',summary:{...summary,recencyAt:summary.recencyAt||task.at||0}}}});
+    }
+    return records;
+  }
+  function disposeModernActivityBridge(){
+    const bridge=modernActivityBridge;modernActivityBridge=null;if(typeof bridge?.cleanup==='function')bridge.cleanup();for(const cleanup of bridge?.priorityCleanups||[])cleanup();
+  }
+  function ensureModernActivityBridge(scopes,mode){
+    if(modernActivityBridge||modernActivityConnecting||typeof loadInitialModule!=='function'||Date.now()-modernActivityAttemptAt<2000)return;
+    const source=findModernActivitySource(scopes,mode);if(!source)return;
+    const handle=findNativeActivityHandle(source.scope);if(!handle)return;
+    modernActivityConnecting=true;modernActivityAttemptAt=Date.now();
+    loadInitialModule().then(module=>{
+      if(disposed||modernActivityBridge)return;
+      const readAttention=findNativeAttentionReader(module);if(!readAttention)return;
+      const prioritySource=findModernNativePrioritySource(module,handle,source.scope,mode);
+      const bridge={...source,prioritySource,priorityCleanups:[],records:[],signature:'',cleanup:null};modernActivityBridge=bridge;
+      if(prioritySource)for(const atom of [prioritySource.ordered,prioritySource.priority])bridge.priorityCleanups.push(prioritySource.scope.store.sub(atom,scheduleUIRefresh));
+      // The native watch tracks both the full catalog and every native attention
+      // dependency, including new chats and background completions with no DOM change.
+      bridge.cleanup=handle.watch(({get})=>{
+        if(disposed||modernActivityBridge!==bridge)return;
+        const records=projectModernNativeTasks(get(source.cell),get,readAttention),signature=JSON.stringify(records.map(({item})=>[item.threadEntry.key,item.threadEntry.conversationId,item.threadEntry.catalogTitle,item.threadEntry.summary.recencyAt,item.threadEntry.summary.threadRuntimeStatus?.type,item.attentionState,item.projectGroup]));
+        bridge.records=records;
+        if(signature!==bridge.signature){bridge.signature=signature;scheduleUIRefresh();}
+      });
+    }).catch(()=>{disposeModernActivityBridge();}).finally(()=>{modernActivityConnecting=false;});
+  }
+  function readNativePriorityKeys(){
+    const list=document.querySelector('#app-shell-sidebar [role="list"][class*="priority-list"]');
+    if(typeof list?.querySelectorAll==='function')return [...list.querySelectorAll('[data-app-action-sidebar-thread-row]')].map(row=>row.getAttribute('data-app-action-sidebar-thread-id')).filter(Boolean);
+    const bridge=nativeActivityBridge;if(!bridge)return null;
+    try{
+      const read=(index,key)=>bridge.sources[index]?bridge.sources[index].scope.store.get(bridge.sources[index].atom):bridge.fallback[key];
+      const priority=read(0,'priority'),pinned=read(1,'pinned'),groups=read(2,'groups');
+      if(!Array.isArray(priority)||(!bridge.sources[0]&&!nativeActivityProjection))return null;
+      return [...priority,...(Array.isArray(pinned)?pinned:[]),...(Array.isArray(groups)?groups:[]).flatMap(group=>group.items||[])].map(item=>item.threadEntry?.key).filter(Boolean);
+    }catch{return null;}
+  }
+  function readModernActivitySnapshot(){
+    if(!modernActivityBridge)return null;
+    const records=modernActivityBridge.records,liveKeys=readModernNativePriorityKeys(modernActivityBridge.prioritySource);
+    const list=document.querySelector('#app-shell-sidebar [role="list"][class*="priority-list"]');
+    const keys=(typeof list?.querySelectorAll==='function'?readNativePriorityKeys():null)??liveKeys??readNativePriorityKeys();
+    const items=keys!==null?selectNativePriorityItems(records,keys):limitNativeActivityItems(refreshNativeActivityCatalog(nativeActivityCatalog,records));
+    saveNativeActivityCatalog(items,true);
+    return {ready:true,items};
+  }
+  // END MODERN NATIVE ACTIVITY
+  function discoverNativeActivityBridge(){
+    const projection=nativeActivityProjectionFiber(),now=Date.now();
+    if(nativeActivityBridge&&projection===nativeActivityProjection&&now-nativeActivityDiscoveryAt<1000)return;
+    nativeActivityProjection=projection;nativeActivityDiscoveryAt=now;
+    const mode=projection?.memoizedProps.sidebarMode||nativeActivityBridge?.mode||'codex',memo=(projection?.updateQueue?.memoCache?.data||[]).flat(),arrays=memo.filter(Array.isArray),scopes=[],seen=new Set();
+    const roots=projection?[projection]:[currentNativeFiber(document.getElementById('app-shell-sidebar')),currentNativeFiber(document.querySelector('[data-app-shell-focus-area="main"]'))].filter(Boolean);
+    for(const root of roots)for(let fiber=root,depth=0;fiber&&depth<180;depth++,fiber=fiber.return)for(let dep=fiber.dependencies?.firstContext;dep;dep=dep.next){
+      const value=dep.memoizedValue;
+      for(const entry of value instanceof Map?value.values():[value])for(let scope=entry;scope&&!seen.has(scope);scope=scope.parent){seen.add(scope);if(scope.familyBindings instanceof Map&&typeof scope.store?.get==='function')scopes.push(scope);}
+    }
+    const bindings=[];
+    for(const scope of scopes)for(const members of scope.familyBindings.values()){
+      const cell=members.get(mode)?.value;if(!cell||!['signal','cached'].includes(cell.cache))continue;
+      try{const atom=(cell.cache==='signal'?scope.signalBindings:scope.cachedBindings)?.get(cell);if(!atom)continue;const value=scope.store.get(atom);if(Array.isArray(value))bindings.push({scope,atom,value});}catch{}
+    }
+    // This native attention projection belongs to the thread catalog/header, not the activity page.
+    let attentionSource=bindings.find(binding=>binding.value.length&&binding.value.every(record=>typeof record?.attentionState==='string'&&record.item&&['task','chatgpt'].includes(record.item.kind)&&'recencyAt' in record))||null;
+    if(!attentionSource&&scopes.includes(nativeActivityBridge?.attentionSource?.scope))attentionSource=nativeActivityBridge.attentionSource;
+    let taskSource=scopes.includes(nativeActivityBridge?.taskSource?.scope)?nativeActivityBridge.taskSource:null;
+    if(!taskSource)for(const source of [attentionSource,...bindings]){taskSource=nativeActivityTaskSource(source);if(taskSource)break;}
+    ensureModernActivityBridge(scopes,mode);
+    const isItem=item=>!!item&&['task','chatgpt'].includes(item.kind)&&typeof item.attentionState==='string';
+    const groups=arrays.find(array=>array.length&&array.every(group=>typeof group.dayStart==='number'&&Array.isArray(group.items))),beforeGroups=(groups?arrays.slice(0,arrays.indexOf(groups)):arrays).slice(),shortcut=projection?.memoizedProps.shortcutItems||[],shortcutIndex=beforeGroups.indexOf(shortcut);
+    if(shortcutIndex>=0)beforeGroups.splice(shortcutIndex,1);
+    const projected=beforeGroups.filter(array=>array.length?array.every(isItem):bindings.some(binding=>binding.value===array));
+    const priority=projected[0]||shortcut,pinned=projected[1]||[],bind=value=>bindings.find(binding=>binding.value===value)||null,sources=[bind(priority),bind(pinned),bind(groups)];
+    if(nativeActivityBridge?.mode===mode)for(let i=0;i<sources.length;i++)if(!sources[i]&&scopes.includes(nativeActivityBridge.sources[i]?.scope))sources[i]=nativeActivityBridge.sources[i];
+    if(nativeActivityBridge&&taskSource?.atom===nativeActivityBridge.taskSource?.atom&&taskSource?.scope===nativeActivityBridge.taskSource?.scope&&attentionSource?.atom===nativeActivityBridge.attentionSource?.atom&&attentionSource?.scope===nativeActivityBridge.attentionSource?.scope&&sources.every((source,index)=>source?.atom===nativeActivityBridge.sources[index]?.atom&&source?.scope===nativeActivityBridge.sources[index]?.scope)){
+      if(projection)nativeActivityBridge.fallback={priority,pinned,groups:groups||[]};return;
+    }
+    if(!scopes.length&&nativeActivityBridge)return;
+    disposeNativeActivityBridge();const cleanups=[],subscriptions=[...sources,attentionSource,taskSource];
+    for(const [index,source]of subscriptions.entries())if(source&&!subscriptions.slice(0,index).some(prior=>prior?.atom===source.atom&&prior.scope===source.scope)){
+      try{const cleanup=source.scope.store.sub(source.atom,scheduleUIRefresh);if(typeof cleanup==='function')cleanups.push(cleanup);}catch{}
+    }
+    nativeActivityBridge={mode,sources,attentionSource,taskSource,cleanups,fallback:{priority,pinned,groups:groups||[]}};
+  }
+  // Rspack clients: subscribe to the ranked records used as INPUT when native
+  // activity is opened, never to the retained, click-initialized view session.
+  const legacyActivityBuild=Array.from(document.scripts||[]).some(s=>/\/assets\/index-[^/]+\.js(?:$|[?#])/.test(s.src));
+  let priorityStore=null,priorityRecents=null,priorityConnecting=false,priorityRetry=null,priorityRetryMs=1000;
+  function appStoreHandle(){
+    const roots=[document.querySelector('[data-app-shell-focus-area="main"]'),document.getElementById('app-shell-sidebar')];
+    for(const root of roots)for(let fiber=currentNativeFiber(root);fiber;fiber=fiber.return){
+      for(let hook=fiber.memoizedState;hook;hook=hook.next){
+        const h=hook.memoizedState?.current;
+        if(h?.chain instanceof Map&&typeof h.watch==='function'&&typeof h.get==='function')return h;
+      }
+    }
+    return null;
+  }
+  function rankedRecord(value){return !!value?.item&&typeof value.needsAttention==='boolean'&&typeof value.item.attentionState==='string';}
+  function findRankedStore(module,handle){
+    const groups=(module.nativeModuleGroups||[Object.values(module)]).filter(group=>group.some(v=>{
+      try{return typeof v==='function'&&/item:["']activity["']/.test(Function.prototype.toString.call(v));}catch{return false;}
+    }));
+    for(const kind of ['ordered','indicator'])for(const scope of new Set(handle.chain.values())){
+      if(typeof scope?.store?.sub!=='function')continue;
+      for(const group of groups)for(const selector of group){
+        if(selector?.kind!=='readable-family')continue;
+        try{
+          const indicator=selector.resolve(scope,handle.chain,'codex').resolve(scope,handle.chain);
+          let ranked=null;
+          const result=indicator.read(dep=>{
+            const value=scope.store.get(dep);
+            // The unread coachmark consumes the sorted priority atom. Bypass
+            // its display gates in this read-only probe, not in the real store.
+            if(kind==='ordered'&&typeof value==='boolean')return false;
+            if(!Array.isArray(value)||!value.every(rankedRecord))return value;
+            if(kind==='ordered')return {filter(predicate){
+              let touched=false;
+              const yes=predicate({get isUnread(){touched=true;return true;}});
+              if(!touched||yes!==true||predicate({isUnread:false})!==false)throw Error('not the unread coachmark');
+              ranked=dep;return [true,true];
+            }};
+            // Older builds read the sorted input in the attention indicator.
+            // Newer indicators query a raw catalog instead, never use it as ordered data.
+            if(value.some(record=>typeof record.sourceIncluded==='boolean'))throw Error('unordered catalog');
+            return {some(predicate){
+              let touched=false;
+              const yes=predicate({get needsAttention(){touched=true;return true;}});
+              if(!touched||yes!==true||predicate({needsAttention:false})!==false)throw Error('not the priority indicator');
+              ranked=dep;return true;
+            }};
+          });
+          if(result===true&&ranked)return {store:scope.store,atom:ranked};
+        }catch{} // Other read-only families in the same module have different contracts.
+      }
+    }
+    return null;
+  }
+  function rankedRecentData(catalog,get,readAttention){
+    const records=projectModernNativeTasks(catalog,get,readAttention),byKey=new Map();
+    for(const {item} of records){
+      const entry=item.threadEntry;
+      byKey.set(entry.key,item);
+      if(entry.conversationId)byKey.set('local:'+entry.conversationId,item);
+    }
+    // In the compact catalog, allSidebarItems already contains the native
+    // recent order, with the independent pinned section flagged separately.
+    const keys=catalog?.recentRenderableThreadKeys??(catalog?.allSidebarItems||[]).filter(row=>!row.isPinned).map(row=>row.task?.key);
+    return {byKey,items:limitNativeActivityItems(keys.map(key=>byKey.get(key)).filter(Boolean),Infinity)};
+  }
+  function enrichRankedItem(item,byKey){
+    const entry=item.threadEntry,detail=entry&&(byKey?.get(entry.key)||entry.conversationId&&byKey?.get('local:'+entry.conversationId));
+    return {...item,nativeSection:'priority',projectGroup:item.projectGroup||detail?.projectGroup,
+      threadEntry:detail?{...detail.threadEntry,...entry,summary:entry.summary||detail.threadEntry.summary,catalogTitle:entry.catalogTitle||detail.threadEntry.catalogTitle}:entry};
+  }
+  function connectPriorityRecents(module,handle){
+    const source=findModernActivitySource([...new Set(handle.chain.values())].filter(scope=>scope?.familyBindings instanceof Map),'codex');
+    const readAttention=findNativeAttentionReader(module);
+    if(!source||!readAttention)return;
+    const recents={items:[],byKey:new Map(),cleanup:null};
+    recents.cleanup=handle.watch(({get})=>{
+      if(disposed)return;
+      Object.assign(recents,rankedRecentData(get(source.cell),get,readAttention));
+      scheduleUIRefresh();
+    });
+    priorityRecents=recents;
+  }
+  function stopPriorityStore(){
+    if(priorityRetry!==null){clearTimeout(priorityRetry);priorityRetry=null;}
+    const old=priorityStore,recents=priorityRecents;priorityStore=null;priorityRecents=null;old?.cleanup?.();recents?.cleanup?.();
+  }
+  function retryPriorityStore(){
+    if(disposed||priorityRetry!==null)return;
+    priorityRetry=setTimeout(()=>{priorityRetry=null;void connectPriorityStore();},priorityRetryMs);
+    priorityRetryMs=Math.min(priorityRetryMs*2,15000);
+  }
+  async function connectPriorityStore(){
+    if(disposed||(priorityStore&&priorityRecents)||priorityConnecting||priorityRetry!==null)return;
+    priorityConnecting=true;
+    try{
+      const handle=appStoreHandle();if(!handle)return;
+      const module=await loadInitialModule();if(disposed)return;
+      if(!priorityStore){
+        const source=findRankedStore(module,handle);
+        if(source){source.cleanup=source.store.sub(source.atom,scheduleUIRefresh);priorityStore=source;scheduleUIRefresh();}
+      }
+      if(!priorityRecents)connectPriorityRecents(module,handle);
+    }catch{}finally{
+      priorityConnecting=false;
+      if(priorityStore&&priorityRecents)priorityRetryMs=1000;
+      else if(!disposed){initialModulePromise=null;retryPriorityStore();} // Lazy exports can appear after startup.
+    }
+  }
+  function readRankedSnapshot(){
+    let priority=[];
+    if(priorityStore)try{
+      const rows=priorityStore.store.get(priorityStore.atom);
+      if(!Array.isArray(rows))throw Error('priority store unavailable');
+      priority=nativeActivityTaskItems(rows).map(item=>enrichRankedItem(item,priorityRecents?.byKey));
+    }catch{const old=priorityStore;priorityStore=null;old.cleanup?.();}
+    if(!priorityStore||!priorityRecents)void connectPriorityStore();
+    // Slice only the visible cards in mountPanel, after alias resolution and
+    // manual removals, so hidden items do not consume one of the 20 slots.
+    const items=[...priority,...(priorityRecents?.items||[])].filter(i=>i.threadEntry?.kind==='local'&&!isSubagentConversation(i.threadEntry.summary)&&!i.threadEntry.summary?.archived);
+    return {ready:!!(priorityStore||priorityRecents),items:limitNativeActivityItems(items,Infinity),fromStore:true};
+  }
+  function readNativeActivitySnapshot(){
+    if(!legacyActivityBuild)return readRankedSnapshot();
+    discoverNativeActivityBridge();const modern=readModernActivitySnapshot();if(modern)return modern;const bridge=nativeActivityBridge;let visibleItems=null,attentionItems=[],taskRecords=null;
+    if(bridge){
+      try{
+        const read=(index,key)=>bridge.sources[index]?bridge.sources[index].scope.store.get(bridge.sources[index].atom):bridge.fallback[key],priority=read(0,'priority'),pinned=read(1,'pinned'),groups=read(2,'groups');
+        if(Array.isArray(priority)&&(nativeActivityProjection||bridge.sources[0]))visibleItems=[...priority.map(item=>({...item,nativeSection:'priority'})),...(Array.isArray(pinned)?pinned:[]).map(item=>({...item,nativeSection:'pinned'})),...(Array.isArray(groups)?groups:[]).flatMap(group=>group.items.map(item=>({...item,nativeSection:'recent'})))];
+      }catch{} // Unmounting the activity view must not stop the shared native task subscription.
+      try{if(bridge.attentionSource){const records=bridge.attentionSource.scope.store.get(bridge.attentionSource.atom);if(Array.isArray(records))attentionItems=nativeActivityTaskItems(records).map(item=>({...item,nativeSection:'priority'}));}}catch{}
+      try{if(bridge.taskSource){const value=bridge.taskSource.scope.store.get(bridge.taskSource.atom);if(Array.isArray(value?.taskItems))taskRecords=value.taskItems;}}catch{}
+    }
+    // Admission/order come from native activity selectors. The persisted catalog is
+    // display metadata only; ALL states come from the same native item projection.
+    let catalog;
+    if(visibleItems){
+      // The rendered activity selector owns its order, including any completed
+      // slots it retains. Add newly discovered attention tasks before history,
+      // but do not let the header selector reorder existing activity slots.
+      catalog=[...visibleItems.filter(item=>item.nativeSection==='priority'),...attentionItems,...visibleItems.filter(item=>item.nativeSection!=='priority')];
+      saveNativeActivityCatalog(catalog,true);
+    }else{
+      if(attentionItems.length)saveNativeActivityCatalog(attentionItems);
+      if(!nativeActivityCatalog.length&&taskRecords?.length)saveNativeActivityCatalog(nativeActivityTaskItems(taskRecords));
+      catalog=[...attentionItems,...nativeActivityCatalog];
+    }
+    // A live page projection is also a native source when the shared task selector
+    // is unavailable. Never substitute threadRuntimeStatus, Goal or runtime caches.
+    const records=taskRecords??[...attentionItems,...(visibleItems||[])].map(item=>({item}));
+    return {ready:!!bridge||nativeActivityCatalog.length>0,items:refreshNativeActivityCatalog(catalog,records)};
+  }
+  // END NATIVE ACTIVITY BRIDGE
+
+  // BEGIN SKILL UI
+  const SKILL_PINS_KEY='diy-skill-pins-v1',SKILL_FAVORITES_HIDDEN_KEY='diy-skill-favorites-hidden-v1',SKILL_DRAG_TYPE='application/x-diy-global-skill';
+  let globalSkills=[],skillCatalogLoadedAt=0,skillLoadPromise=null,skillLoadError=false,skillPins=readSkillPins(),skillRetryTimer=null,skillRetryDelay=1500;
+  let skillFavoritesHidden=stored(SKILL_FAVORITES_HIDDEN_KEY)==='on';
+  let draggingSkill=null,skillDragActive=false,favoriteSignature='',favoriteScrollTop=0;
+  function readSkillPins(){try{const data=JSON.parse(stored(SKILL_PINS_KEY,'null'));return data?.version===1?normalizeSkillPins(data.ids):[];}catch{return [];}}
+  function setSkillFavoritesHidden(hidden,persist=true){
+    skillFavoritesHidden=!!hidden;if(persist)save(SKILL_FAVORITES_HIDDEN_KEY,skillFavoritesHidden?'on':'off');
+    if(skillFavoritesHidden&&skillRetryTimer&&!skillMenuState){clearTimeout(skillRetryTimer);timers.delete(skillRetryTimer);skillRetryTimer=null;}
+    renderFavoriteRail();
+    if(!skillFavoritesHidden&&skillPins.length&&!skillCatalogLoadedAt&&!skillLoadPromise&&!skillRetryTimer)void loadGlobalSkills();
+  }
+  function toggleSkillPinned(skill){
+    skillPins=toggleSkillPin(readSkillPins(),skill.id,globalSkills);save(SKILL_PINS_KEY,JSON.stringify({version:1,ids:skillPins}));renderFavoriteRail();renderSkillMenu();
+  }
+  async function loadGlobalSkills(force=false){
+    if(skillLoadPromise)return skillLoadPromise;if(!force&&skillCatalogLoadedAt)return;
+    if(skillRetryTimer){clearTimeout(skillRetryTimer);skillRetryTimer=null;}skillLoadError=false;
+    skillLoadPromise=(async()=>{
+      try{
+        const client=nativeClient||findNativeRuntimeClient()||await findNativeRequestClient();
+        if(typeof client?.sendRequest!=='function')throw Error('Skill runtime unavailable');
+        const response=await client.sendRequest('skills/list',force?{forceReload:true}:{});
+        if(!Array.isArray(response?.data))throw Error('Invalid skill catalog');
+        const skills=normalizeGlobalSkills(response);if(!skills.length&&response.data.some(entry=>entry.errors?.length))throw Error('Skill catalog unavailable');
+        if(disposed)return;globalSkills=skills;skillCatalogLoadedAt=Date.now();skillRetryDelay=1500;
+      }catch{
+        if(disposed)return;skillLoadError=true;
+        // Only reconnect until the first catalog arrives. No recurring skill scans.
+        if(!skillCatalogLoadedAt&&((!skillFavoritesHidden&&skillPins.length)||skillMenuState)){skillRetryTimer=later(()=>{skillRetryTimer=null;void loadGlobalSkills();},skillRetryDelay);skillRetryDelay=Math.min(skillRetryDelay*2,15000);}
+      }
+    })().finally(()=>{skillLoadPromise=null;if(!disposed){renderFavoriteRail();renderSkillMenu();}});
+    return skillLoadPromise;
+  }
+  function skillReferenceText(skill){return '[$'+skill.name+']('+skill.path.replace(/\\/g,'/')+')';}
+  function skillReferenceHtml(skill){const node=document.createElement('span');node.setAttribute('skill-mention-name',skill.name);node.setAttribute('skill-mention-display-name',skill.displayName);node.setAttribute('skill-mention-path',skill.path);node.setAttribute('title',skill.description);node.textContent='$'+skill.name;return '<p>'+node.outerHTML+' </p>';}
+  async function insertSkillIntoComposer(skill,composer=visibleComposer()){
+    if(disposed||!composer?.isConnected||composer.getAttribute('contenteditable')==='false'){notifySkill('请选择一个可输入的会话');return false;}
+    // Only use entries from the loaded catalog. Do not send, overwrite the draft,
+    // or touch the system clipboard. The native paste handler creates the token.
+    if(!globalSkills.some(entry=>entry.id===skill.id&&entry.path===skill.path))return false;
+    const before=composer.querySelectorAll('[skill-mention-name]').length;
+    try{
+      const transfer=new DataTransfer();transfer.setData('text/plain',skillReferenceText(skill));transfer.setData('text/html',skillReferenceHtml(skill));
+      composer.focus({preventScroll:true});composer.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(disposed||!composer.isConnected)return false;
+      const inserted=composer.querySelectorAll('[skill-mention-name]').length>before&&Array.from(composer.querySelectorAll('[skill-mention-path]')).some(node=>node.getAttribute('skill-mention-path')===skill.path);
+      notifySkill(inserted?'已加入输入框，未发送':'当前输入框无法插入 Skill，请重试');return inserted;
+    }catch{notifySkill('当前输入框无法插入 Skill，请重试');return false;}
+  }
+  function makeSkillAddButton(skill){
+    const add=button('+',L('添加到当前会话')+' · '+skill.displayName);add.className='diy-skill-add';add.dataset.diySkillAdd=skill.id;add.setAttribute('aria-label',add.title);
+    // Keep the native editor's selection when pressing + with a mouse.
+    add.onpointerdown=event=>event.preventDefault();
+    add.onclick=async event=>{event.preventDefault();event.stopPropagation();if(add.disabled)return;add.disabled=true;try{await insertSkillIntoComposer(skill);}finally{add.disabled=false;}};
+    return add;
+  }
+  function bindSkillDrag(card,skill){
+    card.draggable=true;
+    card.ondragstart=event=>{draggingSkill=skill;skillDragActive=true;event.dataTransfer.effectAllowed='copy';event.dataTransfer.setData(SKILL_DRAG_TYPE,JSON.stringify({id:skill.id,path:skill.path}));event.dataTransfer.setData('text/plain',skillReferenceText(skill));event.dataTransfer.setData('text/html',skillReferenceHtml(skill));};
+    card.ondragend=()=>{draggingSkill=null;skillDragActive=false;clearSkillDropHighlight();};
+  }
+  function renderFavoriteRail(){
+    const favorites=selectFavoriteSkills(globalSkills,skillPins),signature=JSON.stringify([uiLanguage,skillFavoritesHidden,skillCatalogLoadedAt,skillLoadError,!!skillLoadPromise,favorites.map(skill=>[skill.id,skill.displayName])]);
+    if(signature===favoriteSignature)return;favoriteSignature=signature;performanceStats.favoritePaints++;
+    const scroll=favoriteList.hidden?favoriteScrollTop:favoriteList.scrollTop;favoriteScrollTop=scroll;favoriteTitle.textContent=L('收藏 Skill')+(favorites.length?' · '+favorites.length:'');favoriteRail.setAttribute('aria-label',L('收藏 Skill'));manageFavorites.title=L('管理收藏');manageFavorites.setAttribute('aria-label',manageFavorites.title);
+    favoriteRail.setAttribute('data-diy-collapsed',String(skillFavoritesHidden));favoriteList.hidden=skillFavoritesHidden;manageFavorites.hidden=skillFavoritesHidden;
+    favoriteToggle.textContent=L(skillFavoritesHidden?'显示':'隐藏');favoriteToggle.title=L(skillFavoritesHidden?'显示收藏 Skill':'隐藏收藏 Skill');favoriteToggle.setAttribute('aria-label',favoriteToggle.title);favoriteToggle.setAttribute('aria-expanded',String(!skillFavoritesHidden));
+    // Keep a compact restore button; hidden rows do not repaint or lose scroll position.
+    if(skillFavoritesHidden){queueAnchorRect();return;}
+    const fragment=document.createDocumentFragment();
+    for(const skill of favorites){
+      const row=document.createElement('div');row.className='diy-favorite-row';row.dataset.diyFavoriteSkill=skill.id;row.title=skill.displayName+'\n'+skill.description;
+      const name=document.createElement('span');name.className='diy-favorite-name';name.textContent=skill.displayName;row.append(name,makeSkillAddButton(skill));bindSkillDrag(row,skill);fragment.append(row);
+    }
+    if(!favorites.length){const empty=button(L(skillLoadError?'Skill 读取失败，请点击刷新重试':skillPins.length&&!skillCatalogLoadedAt?'正在读取全局 Skill…':'还没有收藏，点击“管理收藏”添加'));empty.style.cssText='border:0;background:transparent;padding:10px 2px;opacity:.7;line-height:1.6;font-size:11px;text-align:left;';empty.onclick=()=>{openSkillMenu('all');if(skillLoadError)void loadGlobalSkills(true);};fragment.append(empty);}
+    favoriteList.replaceChildren(fragment);favoriteList.scrollTop=scroll;queueAnchorRect();
+  }
+  function openSkillMenu(view='favorites'){
+    closeRecentMenu();
+    const menu=document.createElement('section');menu.id='diy-global-skills';menu.setAttribute('role','dialog');menu.setAttribute('aria-label',L('全局 Skill'));
+    const heading=document.createElement('header');heading.style.cssText='display:flex;align-items:center;gap:10px;flex-shrink:0';
+    const title=document.createElement('strong');title.style.cssText='flex:1;font-size:15px';
+    const refresh=button('↻',L('刷新 Skill'));refresh.onclick=()=>void loadGlobalSkills(true);
+    const close=button('×',L('关闭'));close.onclick=closeRecentMenu;heading.append(title,refresh,close);
+    const controls=document.createElement('div');controls.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-shrink:0';
+    const favorites=button(L('已收藏')),all=button(L('管理收藏'));
+    for(const tab of [favorites,all]){tab.style.cssText='border:1px solid #7776;border-radius:6px;background:transparent;padding:7px 10px;';controls.append(tab);}
+    const search=document.createElement('input');search.type='search';search.placeholder=L('搜索 Skill 名称或说明');search.setAttribute('aria-label',search.placeholder);search.style.flex='1';controls.append(search);
+    const list=document.createElement('div');list.className='diy-skill-catalog';list.setAttribute('role','list');
+    const status=document.createElement('div');status.style.cssText='font-size:11px;opacity:.7;flex-shrink:0;';status.setAttribute('role','status');
+    menu.append(heading,controls,list,status);document.body.append(menu);recentMenu=menu;skillMenuState={menu,title,refresh,favorites,all,search,list,status,view,signature:''};
+    for(const [tab,mode]of [[favorites,'favorites'],[all,'all']])tab.onclick=()=>{if(!skillMenuState)return;skillMenuState.view=mode;list.scrollTop=0;renderSkillMenu();};
+    search.oninput=()=>{list.scrollTop=0;renderSkillMenu();};skillsButton.setAttribute('aria-expanded','true');
+    positionSkillMenu();renderSkillMenu();void loadGlobalSkills();search.focus({preventScroll:true});
+  }
+  function positionSkillMenu(){if(!skillMenuState)return;const menu=skillMenuState.menu,rect=skillsButton.getBoundingClientRect();menu.style.right=Math.max(12,window.innerWidth-rect.right)+'px';menu.style.bottom=Math.max(20,Math.min(window.innerHeight-menu.offsetHeight-20,window.innerHeight-rect.top+8))+'px';}
+  listen(window,'resize',positionSkillMenu);
+  function makeSkillCard(skill){
+    const pinned=skillPins.includes(skill.id),card=document.createElement('article');card.className='diy-skill-card';card.dataset.diySkillId=skill.id;card.dataset.diySkillPinned=String(pinned);card.setAttribute('role','listitem');
+    const head=document.createElement('header'),name=document.createElement('strong');name.textContent=skill.displayName;
+    const pin=button(pinned?'★':'☆',L(pinned?'取消收藏':'收藏'));pin.className='diy-skill-pin';pin.dataset.diySkillPin=skill.id;pin.setAttribute('aria-pressed',String(pinned));pin.setAttribute('aria-label',pin.title+' · '+skill.displayName);pin.onclick=()=>toggleSkillPinned(skill);
+    head.append(name,pin,makeSkillAddButton(skill));const description=document.createElement('p');description.textContent=skill.description;description.title=skill.description;card.append(head,description);bindSkillDrag(card,skill);return card;
+  }
+  function renderSkillMenu(){
+    const state=skillMenuState;if(!state||skillDragActive)return;
+    const query=state.search.value.trim().toLocaleLowerCase(),favorites=selectFavoriteSkills(globalSkills,skillPins),source=state.view==='all'?globalSkills:favorites;
+    const matches=source.filter(skill=>!query||(skill.name+' '+skill.displayName+' '+skill.description).toLocaleLowerCase().includes(query));
+    const signature=JSON.stringify([state.view,query,uiLanguage,skillPins,skillCatalogLoadedAt,!!skillLoadPromise,skillLoadError]);if(state.signature===signature)return;state.signature=signature;
+    state.title.textContent=L('全局 Skill')+' · '+matches.length;state.refresh.disabled=!!skillLoadPromise;state.favorites.textContent=L('已收藏')+' ('+favorites.length+')';state.all.textContent=L('管理收藏')+' ('+globalSkills.length+')';
+    for(const [tab,mode]of [[state.favorites,'favorites'],[state.all,'all']]){tab.setAttribute('aria-pressed',String(state.view===mode));tab.style.borderColor=state.view===mode?'#60a5fa':'#7776';}
+    const scroll=state.list.scrollTop;state.list.replaceChildren(...matches.map(makeSkillCard));state.list.scrollTop=scroll;
+    state.status.textContent=L(skillLoadError?'Skill 读取失败，请点击刷新重试':skillLoadPromise?'正在读取全局 Skill…':'收藏数量不限')+' · '+L('添加到当前会话')+' +';
+    if(!matches.length){const empty=document.createElement('div');empty.style.cssText='grid-column:1/-1;padding:24px 6px;opacity:.65;';empty.textContent=L(skillLoadPromise?'正在读取全局 Skill…':state.view==='favorites'?'还没有收藏，点击“管理收藏”添加':'没有匹配的 Skill');state.list.append(empty);}
+  }
+  function skillDropComposer(target){if(!(target instanceof Element))return null;return target.closest('[data-codex-composer]')||target.closest('[data-composer-surface-variant]')?.querySelector('[data-codex-composer]')||null;}
+  function isSkillDrag(event){return !!draggingSkill||Array.from(event.dataTransfer?.types||[]).includes(SKILL_DRAG_TYPE);}
+  function clearSkillDropHighlight(){for(const composer of document.querySelectorAll('[data-diy-skill-drop]'))composer.removeAttribute('data-diy-skill-drop');}
+  function onSkillDragOver(event){if(!isSkillDrag(event))return;const composer=skillDropComposer(event.target);if(!composer||composer.getAttribute('contenteditable')==='false')return;event.preventDefault();event.dataTransfer.dropEffect='copy';clearSkillDropHighlight();composer.setAttribute('data-diy-skill-drop','true');}
+  function onSkillDragLeave(event){if(!isSkillDrag(event))return;const composer=skillDropComposer(event.target);if(composer&&!composer.closest('[data-composer-surface-variant]')?.contains(event.relatedTarget))composer.removeAttribute('data-diy-skill-drop');}
+  async function onSkillDrop(event){
+    if(!isSkillDrag(event))return;const composer=skillDropComposer(event.target);if(!composer)return;
+    event.preventDefault();event.stopImmediatePropagation();clearSkillDropHighlight();let payload=draggingSkill;try{payload=JSON.parse(event.dataTransfer?.getData(SKILL_DRAG_TYPE)||'null')||payload;}catch{}
+    const skill=globalSkills.find(item=>item.id===payload?.id&&item.path===payload?.path);if(skill)await insertSkillIntoComposer(skill,composer);draggingSkill=null;skillDragActive=false;
+  }
+  listen(document,'dragover',onSkillDragOver,true);listen(document,'dragleave',onSkillDragLeave,true);listen(document,'drop',onSkillDrop,true);
+  // END SKILL UI
+  function setQuickBarEnabled(value){quickBarEnabled=!!value;save('diy-quickbar-enabled',value?'on':'off');mountPanel();}
+  function setAllowDismissedReturn(value){allowDismissedReturn=!!value;save('diy-dismissed-recent-return-on-update',value?'on':'off');}
+  function setUiLanguagePreference(value){if(!['auto','zh','en'].includes(value))return;uiLanguagePreference=value;save(UI_LANGUAGE_KEY,value);uiLanguage=detectUiLanguage();recentRange='';favoriteSignature='';settingsButton.title=L('侧栏增强设置');settingsButton.setAttribute('aria-label',settingsButton.title);settingsFormRefresh?.();mountPanel();renderSkillMenu();}
+  function showSettings(){
+    const existing=document.getElementById('diy-usage-settings');if(existing){existing.remove();settingsFormRefresh=null;return;}
+    const form=document.createElement('form');form.id='diy-usage-settings';form.style.cssText='position:fixed;right:12px;bottom:78px;z-index:2147483647;width:min(340px,calc(100vw - 24px));box-sizing:border-box;max-height:calc(100vh - 100px);overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--color-background,#202123);color:inherit;border:1px solid #7778;border-radius:8px;box-shadow:0 8px 30px #0008;font:12px system-ui;';
+    const title=document.createElement('strong');title.textContent=L('侧栏增强设置');
+    const hint=document.createElement('small');hint.textContent=L('只保留快捷栏、额度、Skill 和后台恢复');hint.style.opacity='.65';form.append(title,hint);
+    function check(label,value,change){const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;';row.append(document.createTextNode(L(label)));const input=document.createElement('input');input.type='checkbox';input.checked=value;input.onchange=()=>change(input.checked);row.append(input);form.append(row);}
+    check('输入框下方快捷会话栏',quickBarEnabled,setQuickBarEnabled);check('移除的会话有新任务后回到快捷栏',allowDismissedReturn,setAllowDismissedReturn);
+    const language=document.createElement('select');language.setAttribute('aria-label',L('界面语言'));
+    for(const [value,label]of [['auto','跟随 Codex'],['zh','简体中文'],['en','English']]){const option=document.createElement('option');option.value=value;option.textContent=L(label);language.append(option);}language.value=uiLanguagePreference;language.onchange=()=>{setUiLanguagePreference(language.value);form.remove();showSettings();};form.append(language);
+    const address=document.createElement('input');address.type='url';address.required=true;address.placeholder=L('额度接口地址');address.setAttribute('aria-label',address.placeholder);address.value=window.__diyUsageConfig?.url||'';
+    const key=document.createElement('input');key.type='password';key.autocomplete='new-password';key.placeholder=L(window.__diyUsageConfig?.configured?'额度密钥已保存，留空保持不变':'输入额度密钥');key.setAttribute('aria-label',L('额度密钥'));
+    for(const input of [language,address,key])input.style.cssText='box-sizing:border-box;min-width:0;width:100%;padding:7px;border:1px solid #7777;border-radius:5px;background:var(--color-background,#202123);color:inherit;';
+    const submit=button(L('保存额度设置'));submit.type='submit';
+    const restore=button(L('恢复已移除或隐藏的会话'));restore.onclick=()=>{restoreDismissedQuickItems();mountPanel();};
+    const close=button(L('关闭'));close.onclick=()=>{form.remove();settingsFormRefresh=null;};
+    form.append(address,key,submit,restore,close);
+    form.onsubmit=event=>{event.preventDefault();try{const url=new URL(address.value);if(!['http:','https:'].includes(url.protocol))throw Error();if(!key.value.trim()&&!window.__diyUsageConfig?.configured)throw Error();window.__diyUsageConfigRequest={id:Date.now().toString(36),url:url.origin,key:key.value.trim()};key.value='';submit.disabled=true;submit.textContent=L('正在保存并刷新…');}catch{submit.textContent=L('请输入有效的 HTTP 或 HTTPS 地址。');}};
+    document.body.append(form);
+  }
+
+
   function mountPanel(){
     if(disposed)return;performanceStats.uiRefreshes++;
     if(!nativeClient&&!runtimeConnecting)void connectRuntime();
-    if(window.__diySidebarSnapshotReady!==true){mountInputHistoryPanel();return;}
-    const source=window.__diySidebarRecent||[],catalog=window.__diySidebarProjects||[];seedUsage(source,catalog);
-    const candidates=[...source,...projectDraftsFor(source)],activeId=selectedThreadId();
-    for(const [id,alias]of recentThreadAliases){const draft=usageState.threads[alias.clientThreadId];if(draft&&(draft.usedAt||0)>(usageState.threads[id]?.usedAt||0)){usageState.threads[id]={...draft};if(draft.projectId&&usageState.projects[draft.projectId]?.threadId===alias.clientThreadId)usageState.projects[draft.projectId].threadId=id;persistUsage();}}
-    observeActiveUse(candidates,activeId);
-    const types=runtimeTypesFor(candidates);updateCompleted(candidates,types,activeId);
-    if(document.visibilityState==='visible'&&document.hasFocus())markCompletedViewed(activeId);
-    mountInputHistory();mountRecentProjects();mountInputHistoryPanel();
-    let restored=false;
-    if(allowDismissedReturn)for(const item of candidates)if(dismissedRecent.has(item.id)&&(usageState.threads[item.id]?.usedAt||0)>(dismissedAt[item.id]||0)){dismissedRecent.delete(item.id);delete dismissedAt[item.id];restored=true;}
-    if(restored)saveDismissed();
-    const domDetails=new Map();for(const row of document.querySelectorAll('[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id]')){const id=row.getAttribute('data-app-action-sidebar-thread-id')?.replace(/^local:/,'');if(!id)continue;const header=row.closest('div[data-sidebar-project-kind]')?.querySelector('[data-app-action-sidebar-project-row]');domDetails.set(id,{title:row.getAttribute('data-app-action-sidebar-thread-title'),project:header?.getAttribute('data-app-action-sidebar-project-label')});}
-    allQuickItems=candidates.map(item=>{const details=domDetails.get(nativeThreadKey(item));return classifyQuickItem({...item,title:details?.title||item.title,project:details?.project||item.project},types.get(item.id),activeId);});
-    const available=allQuickItems.filter(item=>!dismissedRecent.has(item.id)),plan=planQuickbar(available,recentOrder,activeId);recentOrder=plan.order;overflowItems=plan.overflow;
-    try{const saved=JSON.stringify(recentOrder);if(localStorage.getItem(QUICK_ORDER_KEY)!==saved)localStorage.setItem(QUICK_ORDER_KEY,saved);}catch{}
-    recentSource=source;recentActiveId=activeId;recentItems=plan.visible;recentMoreButton.hidden=!overflowItems.length;recentMoreButton.textContent=L('更多')+' '+overflowItems.length;recentMoreButton.setAttribute('aria-label',L('更多会话')+' · '+overflowItems.length);renderMoreMenu();
-    if(!quickBarEnabled){recentDock.remove();closeRecentMenu();return;}if(!mountRecentBarAnchor())return;
-    const scroll=recentBar.scrollLeft;recentTrack.dataset.itemCount=String(recentItems.length);recentTrack.style.width=Math.max(0,recentItems.length*RECENT_STRIDE-RECENT_GAP)+'px';renderRecentWindow(true);recentBar.scrollLeft=Math.min(scroll,Math.max(0,recentBar.scrollWidth-recentBar.clientWidth));revealActiveCard();
-  }
-  setCapacityRetryEnabled(capacityRetryEnabled);
-  mountPanel();
-  function scheduleUIRefresh(){if(uiRefreshTimer!==null)return;uiRefreshTimer=setTimeout(()=>{uiRefreshTimer=null;if(!disposed)mountPanel();},200);}
-  const uiObserver=new MutationObserver(records=>{
-    if(disposed)return;
-    const external=records.some(record=>!pluginMutation(record));
-    if(external){mountRecentBarAnchor();scheduleUIRefresh();}
-  });
-  uiObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-app-action-sidebar-thread-active']});
-  connectRuntime();
-  function setEnabled(value){
-    enabled=!!value;clearInterval(timer);timer=null;
-    observer?.disconnect();
-    document.documentElement.toggleAttribute('data-diy-sidebar-enabled',enabled);
-    if(enabled){observer=new MutationObserver(records=>{if(records.some(record=>!pluginMutation(record)))scheduleProjectApply();});apply();}else{
-      clearMarkers();
-      restore();for(const b of buttons.values())b.remove();buttons.clear();
-      for(const state of nativeStates.values()){try{if(state.showAll!==null)state.setExpanded?.(state.showAll);}catch{}}
-      nativeStates.clear();status.textContent=L('已关闭 · 原生显示已恢复');
+    const activeId=selectedThreadId(),snapshot=readNativeActivitySnapshot(),aliases=new Map([...recentThreadAliases].map(([id,alias])=>[alias.clientThreadId,id]));
+    const metadata=[];
+    for(const chat of nativeClient?.getCachedConversations?.()||[])if(chat.sessionId)aliases.set(chat.id,chat.sessionId);
+    for(const row of snapshot.fromStore?[]:nativeActivityRowDetails()){aliases.set(row.nativeId,row.id);if(row.title)metadata.push(row);}
+    const nativeItems=projectNativeActivity(snapshot.items,metadata,activeId,aliases);
+    let dismissedChanged=false,manualHidesChanged=false;
+    for(const item of nativeItems){
+      if(item.nativeId!==item.id){
+        recentThreadAliases.set(item.id,{clientThreadId:item.nativeId,projectId:item.projectId,title:item.title});
+        if(dismissedRecent.delete(item.nativeId)){dismissedRecent.add(item.id);dismissedAt[item.id]=Math.max(dismissedAt[item.id]||0,dismissedAt[item.nativeId]||0);delete dismissedAt[item.nativeId];dismissedChanged=true;}
+        if(manuallyHiddenRunning.delete(item.nativeId)){manuallyHiddenRunning.add(item.id);manualHidesChanged=true;}
+      }
+      if(item.running){for(const id of [item.id,item.nativeId])if(dismissedRecent.delete(id)){delete dismissedAt[id];dismissedChanged=true;}}
+      else if(allowDismissedReturn&&dismissedRecent.has(item.id)&&item.nativeActivityAt>(dismissedAt[item.id]||0)){dismissedRecent.delete(item.id);delete dismissedAt[item.id];dismissedChanged=true;}
     }
-    updateSettingsButton();
-    try{localStorage.setItem(STORAGE,enabled?'on':'off');}catch{}
+    if(dismissedChanged)saveDismissed();if(manualHidesChanged)saveManualQuickHides();
+    allQuickItems=nativeItems;
+    recentItems=limitNativeActivityCards(nativeItems.filter(item=>!manuallyHiddenRunning.has(item.id)&&(item.running||!dismissedRecent.has(item.id))));recentOrder=recentItems.map(item=>item.id);recentActiveId=activeId;
+    if(!mountRecentBarAnchor())return;
+    recentBar.hidden=!quickBarEnabled;mountUsageBox();renderFavoriteRail();
+    if(quickBarEnabled){renderRecentWindow();revealActiveCard();}
+    if(!skillFavoritesHidden&&skillPins.length&&!skillCatalogLoadedAt&&!skillLoadPromise&&!skillRetryTimer)void loadGlobalSkills();
   }
-  window[KEY]={version:VERSION,get uiLanguage(){return uiLanguage;},get uiLanguagePreference(){return uiLanguagePreference;},setUiLanguagePreference,get enabled(){return enabled;},get quickBarEnabled(){return quickBarEnabled;},get rightPanelEnabled(){return rightPanelEnabled;},get allowDismissedReturn(){return allowDismissedReturn;},get capacityRetryEnabled(){return capacityRetryEnabled;},get stats(){return stats;},get performanceStats(){return {...performanceStats};},get runtimeConnected(){return !!nativeClient;},getCurrentProjectThreadIds:currentProjectThreadIds,getActiveThreadId:()=>recentActiveId,getObservedRunningIds:()=>[...observedActive],getQuickbarState:()=>({visible:recentItems.map(item=>({id:item.id,group:quickbarGroup(item),active:item.active,state:item.state})),overflow:overflowItems.length,order:recentOrder.slice()}),apply,refreshUI:mountPanel,setEnabled,setQuickBarEnabled,setRightPanelEnabled,setAllowDismissedReturn,setCapacityRetryEnabled,dispose(){document.removeEventListener('click',onUserSidebarAction,true);window.removeEventListener('storage',onUsageStorage);document.removeEventListener('dragover',onHistoryDragOver,true);document.removeEventListener('drop',onHistoryDrop,true);anchorResizeObserver.disconnect();window.removeEventListener('resize',queueAnchorRect);if(anchorRectFrame)cancelAnimationFrame(anchorRectFrame);if(projectApplyTimer!==null)clearTimeout(projectApplyTimer);document.removeEventListener('click',queueOutputPanelBridgeSync,true);document.removeEventListener('pointerdown',queueOutputPanelBridgeSync,true);window.removeEventListener('keydown',onOutputPanelBridgeKey,true);window.removeEventListener('blur',queueOutputPanelBridgeSync);if(outputPanelBridgeTimer!==null)clearTimeout(outputPanelBridgeTimer);for(const stale of document.querySelectorAll('.diy-output-panel-right-bridge')){stale.classList.remove('diy-output-panel-right-bridge');stale.style.removeProperty('--diy-output-panel-shift');}for(const stale of document.querySelectorAll('.diy-output-panel-right-portal'))stale.classList.remove('diy-output-panel-right-portal');recentBar.removeEventListener('scroll',onRecentBarScroll);recentBar.removeEventListener('wheel',onRecentBarWheel);if(recentRenderFrame)cancelAnimationFrame(recentRenderFrame);if(uiRefreshTimer!==null)clearTimeout(uiRefreshTimer);if(capacityRetryTimer!==null)clearInterval(capacityRetryTimer);if(capacityRetryScanTimer!==null)clearTimeout(capacityRetryScanTimer);capacityRetryObserver?.disconnect();closeRecentMenu();document.removeEventListener('pointerdown',recentMenuOutside,true);window.removeEventListener('keydown',recentMenuKey,true);window.removeEventListener('blur',closeRecentMenu);disposed=true;uiObserver.disconnect();if(typeof nativeUnsubscribe==='function')nativeUnsubscribe();spinCSS.remove();setEnabled(false);compactCSS.remove();settingsButton.onclick=null;historyCollapseButton.onclick=null;historyExpandButton.onclick=null;historyExpandButton.remove();document.getElementById('diy-usage-settings')?.remove();historyPanel.remove();historyContainer.remove();panel.remove();recentDock.remove();recentBar.remove();recentProjectsSection.remove();window[KEY]={version:VERSION,disposed:true};}};
-  setEnabled(enabled);
+  function refreshSnapshot(keys){if(keys.includes('__diyUsage'))mountUsageBox();}
+  function scheduleUIRefresh(){if(disposed||uiRefreshTimer!==null)return;uiRefreshTimer=setTimeout(()=>{uiRefreshTimer=null;if(!disposed)mountPanel();},200);}
+  const layoutSelectors='#app-shell-sidebar,[data-app-action-sidebar-thread-active="true"],[data-app-shell-active-page],[data-app-shell-main-surface],[data-app-shell-focus-area="main"],[role="tabpanel"],[data-composer-surface-variant],[data-codex-composer],[data-codex-composer-request],[data-codex-composer-request-navigation],[data-request-input-other-row],[data-request-input-skip]';
+  const layoutSignals=new Set(['data-app-action-sidebar-thread-active','data-app-shell-active-page','data-codex-composer-request','data-codex-composer-request-navigation','data-request-input-other-row','data-request-input-skip']);
+  function affectsAddonLayout(record){
+    if(pluginMutation(record))return false;if(legacyActivityBuild)return true;
+    const surface=node=>node?.nodeType===1&&(node.matches(layoutSelectors)||!!node.querySelector(layoutSelectors));
+    if(record.type==='attributes')return layoutSignals.has(record.attributeName)||surface(record.target);
+    return [...record.addedNodes,...record.removedNodes].some(surface);
+  }
+  let lastUiPath=location.pathname;
+  const uiObserver=new MutationObserver(records=>{
+    if(disposed)return;const path=location.pathname,changed=lastUiPath!==path;lastUiPath=path;
+    if(changed||records.some(affectsAddonLayout))scheduleUIRefresh();
+  });
+  uiObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:[...layoutSignals,'hidden','inert','aria-hidden']});
+  listen(document,'visibilitychange',()=>{if(!document.hidden)scheduleUIRefresh();});
+  listen(window,'storage',event=>{
+    if(event.key===MANUAL_QUICK_HIDE_KEY)manuallyHiddenRunning=parseIds(event.newValue);
+    else if(event.key==='diy-dismissed-recent-conversations')dismissedRecent=parseIds(event.newValue);
+    else if(event.key==='diy-dismissed-recent-at')dismissedAt=parseObject(event.newValue);
+    else if(event.key===SKILL_FAVORITES_HIDDEN_KEY){setSkillFavoritesHidden(event.newValue==='on',false);return;}
+    else if(event.key===SKILL_PINS_KEY){skillPins=readSkillPins();renderFavoriteRail();renderSkillMenu();}
+    else return;scheduleUIRefresh();
+  });
+  function dispose(){
+    if(disposed)return;disposed=true;stopPriorityStore();disposeModernActivityBridge();disposeNativeActivityBridge();nativeUnsubscribe?.();cancelRecentBottomJump();recentNavigationRequest++;
+    uiObserver.disconnect();anchorResizeObserver.disconnect();if(anchorRectFrame)cancelAnimationFrame(anchorRectFrame);if(uiRefreshTimer!==null)clearTimeout(uiRefreshTimer);
+    for(const id of timers)clearTimeout(id);timers.clear();for(const cleanup of cleanups)cleanup();
+    clearSkillDropHighlight();closeRecentMenu();document.getElementById('diy-usage-settings')?.remove();compactCSS.remove();recentDock.remove();skillNotice.remove();window[KEY]={version:VERSION,disposed:true};
+  }
+  window[KEY]={version:VERSION,dispose,refreshUI:mountPanel,refreshSnapshot,setQuickBarEnabled,setAllowDismissedReturn,setUiLanguagePreference,
+    get quickBarEnabled(){return quickBarEnabled;},get allowDismissedReturn(){return allowDismissedReturn;},get uiLanguage(){return uiLanguage;},get uiLanguagePreference(){return uiLanguagePreference;},get performanceStats(){return {...performanceStats};},get runtimeConnected(){return !!nativeClient;},
+    getActiveThreadId:()=>recentActiveId,getObservedRunningIds:()=>recentItems.filter(item=>item.running).map(item=>item.id),
+    getQuickbarState:()=>({visible:recentItems.map(item=>({id:item.id,state:item.state,active:item.active,nativeAttention:item.nativeAttention})),nativeSubscribed:!!(priorityStore||modernActivityBridge?.cleanup||nativeActivityBridge?.cleanups.length),source:legacyActivityBuild?'native-activity':'native-priority-store'}),
+    getSkillPanelState:()=>({favoritesHidden:skillFavoritesHidden,loaded:!!skillCatalogLoadedAt,loading:!!skillLoadPromise,error:skillLoadError,count:globalSkills.length,pinned:skillPins.slice(),favorites:selectFavoriteSkills(globalSkills,skillPins).map(skill=>({id:skill.id,name:skill.name})),limit:null})
+  };
+  mountPanel();void connectRuntime();
 })();
-
-
-
-
-
-

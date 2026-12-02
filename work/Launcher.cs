@@ -8,6 +8,8 @@ using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using System.Threading;
+using System.IO.Pipes;
 
 class Launcher {
  sealed class PackageInfo {
@@ -25,10 +27,37 @@ class Launcher {
    ActivateOptions options,
    out uint processId);
  }
+ static void StopWatcher(){
+  try{string user=Convert.ToBase64String(Encoding.UTF8.GetBytes(Environment.UserName)).TrimEnd('=').Replace('+','-').Replace('/','_');using(var pipe=new NamedPipeClientStream(".","CodexSidebarEnhancement-"+user,PipeDirection.InOut)){pipe.Connect(2000);byte[] message=Encoding.UTF8.GetBytes("stop\n");pipe.Write(message,0,message.Length);pipe.Flush();using(var reader=new StreamReader(pipe)){reader.ReadToEnd();}}Thread.Sleep(6000);}catch{}
+ }
+ static void WriteWatcherLog(string root,string message){try{string file=Path.Combine(root,"supervisor.log");if(File.Exists(file)&&new FileInfo(file).Length>1024*1024)File.WriteAllText(file,"");File.AppendAllText(file,DateTime.Now.ToString("s")+" "+message+Environment.NewLine);}catch{}}
+ static string PowerShellPath(string root){
+  string configPath=Path.Combine(root,"launcher.config");string[] config=File.Exists(configPath)?File.ReadAllLines(configPath):new string[0];
+  if(config.Length>2&&File.Exists(config[2]))return config[2];
+  foreach(string entry in (Environment.GetEnvironmentVariable("PATH")??"").Split(';'))try{string file=Path.Combine(entry,"pwsh.exe");if(File.Exists(file))return file;}catch{}
+  string bundled=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),@".cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe");if(File.Exists(bundled))return bundled;
+  throw new Exception(T("需要 PowerShell 7，请安装后重新启动增强。","PowerShell 7 is required. Install it and launch the enhancement again."));
+ }
+ static int RunningPort(string root){
+  try{string script="Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' -and $_.CommandLine -match '--remote-debugging-port[= ]+(\\d+)' } | ForEach-Object { if($_.CommandLine -match '--remote-debugging-port[= ]+(\\d+)'){[Console]::Write($matches[1])} } | Select-Object -First 1";int port;string result=Run(PowerShellPath(root),"-NoLogo -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));return int.TryParse(result,out port)?port:0;}catch{return 0;}
+ }
+ static void Supervise(string root,string port){
+  int number;if(!int.TryParse(port,out number)||number<1024||number>65535)return;
+  while(File.Exists(Path.Combine(root,"inject.cjs"))&&File.Exists(Path.Combine(root,"watcher-runtime.cjs"))){
+   try{
+    string[] config=File.ReadAllLines(Path.Combine(root,"launcher.config"));if(config.Length<2||!File.Exists(config[1]))return;
+    var info=new ProcessStartInfo(config[1],"\""+Path.Combine(root,"inject.cjs")+"\" "+port);info.WorkingDirectory=root;info.UseShellExecute=false;info.CreateNoWindow=true;info.WindowStyle=ProcessWindowStyle.Hidden;
+    using(var process=Process.Start(info)){process.WaitForExit();if(process.ExitCode==23||process.ExitCode==24)return;WriteWatcherLog(root,"Worker exited: "+process.ExitCode);}
+   }catch(Exception error){WriteWatcherLog(root,"Worker restart: "+error.Message);}
+   System.Threading.Thread.Sleep(5000);
+  }
+ }
  static string T(string zh,string en){return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh",StringComparison.OrdinalIgnoreCase)?zh:en;}
  static string ProductTitle{get{return T("Codex 侧栏增强","Codex Sidebar Enhancement");}}
  [STAThread] static void Main(string[] args) {
   string root=AppDomain.CurrentDomain.BaseDirectory;
+  if(args.Length==1 && args[0]=="--stop-watcher"){StopWatcher();return;}
+  if(args.Length==2 && args[0]=="--watcher"){Supervise(root,args[1]);return;}
   bool check=args.Length>0 && args[0]=="--check";
   try {
    PackageInfo package=DiscoverApp();
@@ -41,22 +70,22 @@ class Launcher {
    Match match=Regex.Match(version,@"^v(\d+)\.");
    if(!match.Success || int.Parse(match.Groups[1].Value)<22)throw new Exception(T("需要 Node.js 22 或更新版本，当前为 ","Node.js 22 or later is required. Current version: ")+version);
    if(!File.Exists(Path.Combine(root,"inject.cjs")) || !File.Exists(Path.Combine(root,"sidebar-toggle.js")))throw new Exception(T("增强脚本缺失，请重新安装插件。","Enhancement files are missing. Reinstall the package."));
-   File.WriteAllLines(configPath,new string[]{app,node},new UTF8Encoding(false));
+   File.WriteAllLines(configPath,new string[]{app,node,PowerShellPath(root)},new UTF8Encoding(false));
    if(check){File.WriteAllText(Path.Combine(root,"launcher-check.log"),"CHECK_OK\r\napp="+app+"\r\naumid="+package.Aumid+"\r\nnode="+node+"\r\nversion="+version+"\r\nNo app launched or stopped.\r\n");return;}
    foreach(Process process in Process.GetProcessesByName("ChatGPT")) {
-    using(process){if(process.MainWindowHandle!=IntPtr.Zero){MessageBox.Show(T("Codex 当前正在运行。请自行从客户端菜单完全退出，再使用此快捷方式启动增强。当前窗口不会被关闭。","Codex is already running. Quit it from the app menu, then use this shortcut to launch the enhancement. This window will not be closed."),ProductTitle,MessageBoxButtons.OK,MessageBoxIcon.Information);return;}}
+    using(process){if(process.MainWindowHandle!=IntPtr.Zero){int runningPort=RunningPort(root);if(runningPort>=1024&&runningPort<=65535){Start(Application.ExecutablePath,"--watcher "+runningPort,root);return;}MessageBox.Show(T("Codex 当前正在运行。请自行从客户端菜单完全退出，再使用此快捷方式启动增强。当前窗口不会被关闭。","Codex is already running. Quit it from the app menu, then use this shortcut to launch the enhancement. This window will not be closed."),ProductTitle,MessageBoxButtons.OK,MessageBoxIcon.Information);return;}}
    }
    var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();int port=((IPEndPoint)listener.LocalEndpoint).Port;listener.Stop();
    uint processId=StartPackaged(package.Aumid,"--remote-debugging-port="+port+" --remote-debugging-address=127.0.0.1");
-   Start(node,"\""+Path.Combine(root,"inject.cjs")+"\" "+port,root);
-   File.AppendAllText(Path.Combine(root,"launcher.log"),DateTime.Now.ToString("s")+" launcher 0.4.34 app="+app+" aumid="+package.Aumid+" pid="+processId+" port="+port+Environment.NewLine);
+   Start(Application.ExecutablePath,"--watcher "+port,root);
+   File.AppendAllText(Path.Combine(root,"launcher.log"),DateTime.Now.ToString("s")+" launcher 0.4.51 app="+app+" aumid="+package.Aumid+" pid="+processId+" port="+port+Environment.NewLine);
   }catch(Exception e){
    if(check){File.WriteAllText(Path.Combine(root,"launcher-check.log"),"CHECK_FAILED "+e.Message);Environment.ExitCode=1;}
    else MessageBox.Show(e.Message,ProductTitle,MessageBoxButtons.OK,MessageBoxIcon.Information);
   }
  }
  static PackageInfo DiscoverApp(){
-  string ps=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");
+  string ps=PowerShellPath(AppDomain.CurrentDomain.BaseDirectory);
   string script="$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $p=Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1; if(-not $p){throw 'Windows Codex package not found'}; $m=Get-AppxPackageManifest -Package $p; $a=@($m.Package.Applications.Application | Where-Object { $_.Id -eq 'App' } | Select-Object -First 1); if(-not $a){throw 'Windows Codex application entry not found'}; [Console]::Write($p.PackageFamilyName+'|'+$a.Id+'|'+(Join-Path $p.InstallLocation 'app\\ChatGPT.exe'))";
   string result=Run(ps,"-NoLogo -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(script))).Trim().Trim('\uFEFF');
   string[] parts=result.Split(new char[]{'|'},3);

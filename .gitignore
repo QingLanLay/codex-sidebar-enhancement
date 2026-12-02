@@ -31,9 +31,57 @@ Thumbs.db
 # 新版兼容发行包；不发布安装时生成的本机状态
 
 !/work/sidebar-ux.test.cjs
+!/work/priority-store.test.cjs
 
 !/exports/Codex侧栏增强-0.4.34-Windows.zip
 !/exports/Codex侧栏增强-0.4.34/
 !/exports/Codex侧栏增强-0.4.34/**
 /exports/Codex侧栏增强-0.4.34/launcher-check.log
 /exports/Codex侧栏增强-0.4.34/launcher.config
+
+
+
+
+
+
+# 当前跨天完成状态恢复发行包；旧版本保留本地
+!/exports/Codex侧栏增强-0.4.42-Windows.zip
+!/exports/Codex侧栏增强-0.4.42/
+!/exports/Codex侧栏增强-0.4.42/**
+/exports/Codex侧栏增强-0.4.42/launcher-check.log
+/exports/Codex侧栏增强-0.4.42/launcher.config
+
+# 当前全局 Skill 面板发行包；保留已有本地版本
+!/exports/Codex侧栏增强-0.4.43-Windows.zip
+!/exports/Codex侧栏增强-0.4.43/
+!/exports/Codex侧栏增强-0.4.43/**
+/exports/Codex侧栏增强-0.4.43/launcher-check.log
+/exports/Codex侧栏增强-0.4.43/launcher.config
+
+# 隐藏 Codex 自带 Skill 的当前发行包
+!/exports/Codex侧栏增强-0.4.44-Windows.zip
+!/exports/Codex侧栏增强-0.4.44/
+!/exports/Codex侧栏增强-0.4.44/**
+/exports/Codex侧栏增强-0.4.44/launcher-check.log
+/exports/Codex侧栏增强-0.4.44/launcher.config
+
+# 支持手动固定常用 Skill 的当前发行包
+!/exports/Codex侧栏增强-0.4.45-Windows.zip
+!/exports/Codex侧栏增强-0.4.45/
+!/exports/Codex侧栏增强-0.4.45/**
+/exports/Codex侧栏增强-0.4.45/launcher-check.log
+/exports/Codex侧栏增强-0.4.45/launcher.config
+
+# 快捷栏固定名单修复的当前发行包
+!/exports/Codex侧栏增强-0.4.46-Windows.zip
+!/exports/Codex侧栏增强-0.4.46/
+!/exports/Codex侧栏增强-0.4.46/**
+/exports/Codex侧栏增强-0.4.46/launcher-check.log
+/exports/Codex侧栏增强-0.4.46/launcher.config
+
+!/work/compat-1103.test.cjs
+!/work/usage-week1.test.cjs
+!/work/watcher-runtime.cjs
+!/work/performance.test.cjs
+!/work/卸载.ps1
+!/work/skill-visibility.test.cjs
