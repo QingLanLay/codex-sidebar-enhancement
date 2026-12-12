@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 const source=fs.readFileSync(__dirname+'/sidebar-toggle.js','utf8');
 const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 const task=(id,state)=>({needsAttention:false,attentionState:'active',item:{kind:'task',attentionState:state,threadEntry:{kind:'local',key:'local:'+id,conversationId:id}}});
-function harness(initial=[],initialRecents=[],pinned=[],groups=[],compact=false){
+function harness(initial=[],initialRecents=[],pinned=[],groups=[],compact=false,memoized=false){
   let rows=initial,listener=null,recentListener=null,retry=null,refreshes=0,moduleReady=true,recents=initialRecents;const ranked={},raw={},flag={},staleView={};
   const store={get(dep){if(dep===ranked)return rows;if(dep===raw)return [...rows].reverse().map(r=>({...r,sourceIncluded:true}));if(dep===flag)return true;throw Error('read activity session');},sub(dep,fn){assert.equal(dep,ranked);listener=fn;return ()=>{listener=null;};}};
   function activity(){return {item:'activity'};}
@@ -15,7 +15,7 @@ function harness(initial=[],initialRecents=[],pinned=[],groups=[],compact=false)
     return {allProjectGroups:groups,allSidebarItems:[...pinned.map(r=>({task:r.item.threadEntry,isPinned:true})),...(compact?tasks:tasks.slice().reverse()).map(task=>({task}))],...(compact?{}:{recentRenderableThreadKeys:tasks.map(t=>t.key)}),pinnedThreadKeys:pinned.map(r=>r.item.threadEntry.key)};
   };
   const scope={store,familyBindings:new Map()},handle={chain:new Map([['app',scope]]),watch(fn){recentListener=()=>fn({get});recentListener();return()=>{recentListener=null;};},get};
-  const c=vm.createContext({Set,Map,document:{scripts:[],getElementById:()=>({}),querySelector:s=>{assert.equal(s,'[data-app-shell-focus-area="main"]');return {}; }},currentNativeFiber:()=>({memoizedState:{memoizedState:{current:handle}}}),disposed:false,initialModulePromise:null,findModernActivitySource:()=>({scope,cell}),findNativeAttentionReader:()=>((_get,key)=>[...recents,...pinned].find(r=>r.item.threadEntry.key===key)?.item.attentionState),loadInitialModule:async()=>({nativeModuleGroups:moduleReady?[[selector,activity,...(compact?[coachmark]:[])]]:[]}),isSubagentConversation:s=>s?.threadSource==='subagent',scheduleUIRefresh(){refreshes++;},setTimeout(fn){retry=fn;return 1;},clearTimeout(){retry=null;}});
+  const c=vm.createContext({Set,Map,document:{scripts:[],getElementById:()=>({}),querySelector:s=>{assert.equal(s,'[data-app-shell-focus-area="main"]');return {}; }},currentNativeFiber:()=>({memoizedState:{memoizedState:memoized?[handle,[scope]]:{current:handle}}}),disposed:false,initialModulePromise:null,findModernActivitySource:()=>({scope,cell}),findNativeAttentionReader:()=>((_get,key)=>[...recents,...pinned].find(r=>r.item.threadEntry.key===key)?.item.attentionState),loadInitialModule:async()=>({nativeModuleGroups:moduleReady?[[selector,activity,...(compact?[coachmark]:[])]]:[]}),isSubagentConversation:s=>s?.threadSource==='subagent',scheduleUIRefresh(){refreshes++;},setTimeout(fn){retry=fn;return 1;},clearTimeout(){retry=null;}});
   vm.runInContext(section('  function nativeActivityTaskItems(', '  function refreshNativeActivityCatalog(')+section('  function limitNativeActivityItems(', '  function selectNativePriorityItems(')+section('  function selectNativePriorityItems(', '  // END NATIVE ACTIVITY MODEL')+section('  function projectModernNativeTasks(', '  function disposeModernActivityBridge(')+section('  const legacyActivityBuild=', '  function readNativeActivitySnapshot(')+section('  function readNativeActivitySnapshot(', '  // END NATIVE ACTIVITY BRIDGE'),c);
   return {c,read:()=>c.readNativeActivitySnapshot(),set:r=>{rows=r;listener();},setRecents:r=>{recents=r;recentListener();},setReady:b=>{moduleReady=b;},retry:()=>{const fn=retry;retry=null;fn();},settle:()=>new Promise(r=>setImmediate(r)),get refreshes(){return refreshes;},get subscribed(){return !!listener;},get watchingRecents(){return !!recentListener;}};
 }
@@ -23,6 +23,14 @@ test('新版首次名单为空也能订阅：后台新建→完成→已读→�
   const h=harness();assert.equal(h.read().ready,false);await h.settle();assert(h.subscribed);assert.equal(h.read().ready,true);
   for(const state of ['active','unread','idle']){const n=h.refreshes;h.set([task('new',state)]);assert(h.refreshes>n);assert.equal(h.read().items[0].attentionState,state);}
   h.set([]);assert.equal(h.read().items.length,0);h.c.stopPriorityStore();assert(!h.subscribed);assert(!h.watchingRecents);
+});
+test('新版 React useMemo 句柄可在不打开活动页时订阅优先与最近会话',async()=>{
+  const h=harness([task('working','active')],[task('recent','idle')],[],[],true,true);
+  h.read();await h.settle();assert(h.subscribed);assert(h.watchingRecents);
+  const cards=()=>Array.from(h.read().items,i=>[i.threadEntry.conversationId,i.attentionState]);
+  assert.deepEqual(cards(),[['working','active'],['recent','idle']]);
+  h.set([task('working','unread')]);assert.deepEqual(cards(),[['working','unread'],['recent','idle']]);
+  h.c.stopPriorityStore();assert(!h.subscribed);assert(!h.watchingRecents);
 });
 test('原生顺序和卡片状态来自同一条记录；候选项去重并排除子代理和归档',async()=>{
   const rows=Array.from({length:25},(_,i)=>task('id'+i,i===5?'idle':'active'));const child=task('child','active'),archived=task('closed','idle');child.item.threadEntry.summary={threadSource:'subagent'};archived.item.threadEntry.summary={archived:true};const h=harness([child,rows[0],archived,...rows]);h.read();await h.settle();const items=h.read().items;assert.equal(items.length,25);assert.equal(items[5].threadEntry.conversationId,'id5');assert.equal(items[5].attentionState,'idle');
@@ -57,4 +65,66 @@ test('新版紧凑目录：提示关闭时仍订阅有序会话，保留项目�
   assert.deepEqual(Array.from(h.read().items,i=>[i.threadEntry.conversationId,i.attentionState]),[['first','active'],['second','unread'],['more-recent','idle'],['earlier','idle']]);
   assert.equal(h.read().items[0].projectGroup.label,'原项目');assert.equal(h.read().items[0].threadEntry.catalogTitle,'原会话名称');
   h.set([]);assert.deepEqual(Array.from(h.read().items,i=>i.threadEntry.conversationId),['more-recent','earlier','first']);
+});
+
+// 26.1209: an index of thread identities, separate task details and a signal
+// graph. The notification indicators do not expose the ranked list anymore.
+function graphHarness(){
+  const session={},ranked={kind:'readable-family'},index={},catalog={},lessComplete={},listeners=new Set();
+  let rows=[],writes=0,opened=0,refreshes=0;
+  function activity(){return {item:'activity'};}
+  function reset(h){h.set(session,null);h.resolve({}).set(()=>new Map());}
+  function start(h,mode){h.get(ranked,mode);opened++;}
+  function syncMode(e,t){let n=e.get(session);null!=n&&n.sidebarMode!==t&&(reset(e),null!=t&&start(e,t))}
+  function another(a,b){let v=a.get(session);null!=v&&v.sidebarMode!==b&&(reset(a),null!=b&&start(a,b))}
+  function readAttention(get,key){
+    const s=get(index).getTask(key).summary;
+    const status={working:s.threadRuntimeStatus==='active',unread:s.threadRuntimeStatus==='unread'};
+    return status.working?'active':status.unread?'unread':'idle';
+  }
+  function readTask(get,key){const t=get(index).getTask(key);if(t?.summary.hasUnreadTurn)return {...t};return t;}
+  const ids=['pinned','earlier','later','child','closed','missing'];
+  const threads=ids.map(id=>({kind:'local',key:'local:'+id,summary:{conversationId:id}}));
+  const tasks=new Map(threads.slice(0,-1).map(({key,summary:{conversationId:id}})=>[key,{kind:'local',key,summary:{conversationId:id,title:'会话 '+id,recencyAt:20,threadRuntimeStatus:'idle',threadSource:id==='child'?'subagent':'user',archived:id==='closed'}}]));
+  const group={projectId:'project',label:'原项目',threadKeys:['local:later']};
+  const modeKey=JSON.stringify({localProjectActionsEnabled:true,sidebarMode:'codex'});
+  const scope={graph:{},familyBindings:new Map([lessComplete,catalog].map(cell=>[cell,new Map([[modeKey,{value:cell}]])]))};
+  const get=(key,mode)=>{
+    if(key===ranked){assert.equal(mode,'codex');return rows;}
+    if(key===index)return {getTask:key=>tasks.get(key)};
+    if(key===lessComplete)return {threads:[],allProjectGroups:[]};
+    if(key===catalog)return {threads,allProjectGroups:[group],pinnedThreadKeys:['local:pinned']};
+    throw Error('unexpected live read');
+  };
+  const handle={chain:new Map([['app',scope]]),get,set(){writes++;},resolve(){writes++;},watch(fn){
+    const refresh=()=>fn({get});refresh();listeners.add(refresh);return ()=>listeners.delete(refresh);
+  }};
+  const mod={activity,readAttention,readTask,syncMode,nativeModuleGroups:[[activity,syncMode],[readAttention,readTask]]};
+  const c=vm.createContext({Map,Set,document:{scripts:[],getElementById:()=>({}),querySelector:()=>null},currentNativeFiber:()=>({memoizedState:{memoizedState:[handle,[]]}}),
+    disposed:false,initialModulePromise:null,loadInitialModule:async()=>mod,scheduleUIRefresh:()=>refreshes++,setTimeout:()=>1,clearTimeout:()=>{}});
+  vm.runInContext(section('  function isSubagentConversation(','  function indexMainConversations(')+
+    section('  function nativeActivityTaskItems(','  function refreshNativeActivityCatalog(')+section('  function limitNativeActivityItems(','  function selectNativePriorityItems(')+
+    section('  function findNativeAttentionReader(','  function findNativeActivityHandle(')+section('  function findModernActivitySource(','  function findModernNativePrioritySource(')+
+    section('  function projectModernNativeTasks(','  function disposeModernActivityBridge(')+section('  const legacyActivityBuild=', '  // END NATIVE ACTIVITY BRIDGE'),c);
+  return {c,mod,another,tasks,read:()=>c.readRankedSnapshot(),set(next){rows=next;for(const fn of listeners)fn();},
+    get listeners(){return listeners.size;},get refreshes(){return refreshes;},get writes(){return writes;},get opened(){return opened;}};
+}
+test('信号图：初始优先项为空也能订阅，恢复标题和项目，不使用置顶、归档、子代理或失效索引补位',async()=>{
+  const h=graphHarness();await h.c.connectPriorityStore();assert.equal(h.listeners,2);
+  const cards=()=>Array.from(h.read().items,i=>[i.threadEntry.conversationId,i.threadEntry.catalogTitle,i.projectGroup?.label,i.attentionState]);
+  assert.deepEqual(cards(),[['earlier','会话 earlier',undefined,'idle'],['later','会话 later','原项目','idle']]);
+  const count=h.refreshes;h.tasks.get('local:later').summary.title='新标题';h.tasks.get('local:earlier').summary.threadRuntimeStatus='unread';
+  h.set([{...task('later','active'),sourceIncluded:true}]);assert(h.refreshes>count);
+  assert.deepEqual(cards(),[['later','新标题','原项目','active'],['earlier','会话 earlier',undefined,'unread']]);
+  assert.equal(h.opened,0);assert.equal(h.writes,0);h.c.stopPriorityStore();assert.equal(h.listeners,0);
+});
+test('信号图：以原生优先项顺序为准，显示 item 的状态，结束后由最近会话补位',async()=>{
+  const h=graphHarness();h.set([task('later','unread'),task('earlier','active')]);await h.c.connectPriorityStore();
+  const ids=()=>Array.from(h.read().items,i=>[i.threadEntry.conversationId,i.attentionState,i.nativeSection]);
+  assert.deepEqual(ids(),[['later','unread','priority'],['earlier','active','priority']]);
+  h.set([]);assert.deepEqual(ids(),[['earlier','idle','recent'],['later','idle','recent']]);h.c.stopPriorityStore();
+});
+test('信号图：无法唯一确定优先选择器时仅加载最近会话，不打开活动页或写入原生状态',async()=>{
+  const h=graphHarness();h.mod.nativeModuleGroups[0].push(h.another);await h.c.connectPriorityStore();assert.equal(h.listeners,1);
+  assert.deepEqual(Array.from(h.read().items,i=>i.nativeSection),['recent','recent']);assert.equal(h.opened,0);assert.equal(h.writes,0);h.c.stopPriorityStore();
 });

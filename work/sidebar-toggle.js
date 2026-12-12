@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   if(window.top!==window||/avatar-overlay|quick-chat|prewarm/.test(location.href))return;
-  const KEY='__sidebarToggleProbe',VERSION='0.4.57',UI_LANGUAGE_KEY='diy-sidebar-ui-language';
+  const KEY='__sidebarToggleProbe',VERSION='0.4.59',UI_LANGUAGE_KEY='diy-sidebar-ui-language';
   if(window[KEY]?.version===VERSION&&!window[KEY]?.disposed)return;
   window[KEY]?.dispose?.();
   for(const id of ['diy-sidebar-toggle-probe','diy-input-history','diy-input-history-panel','diy-input-history-expand','diy-recent-projects','diy-usage-settings','diy-quickbar-dock','diy-global-skills'])document.getElementById(id)?.remove();
@@ -600,14 +600,9 @@
       try{const code=Function.prototype.toString.call(value);return code.includes('.forHost(')&&code.includes('.rpc')&&code.includes('.watch(');}catch{return false;}
     });
     if(readers.length!==1)return null;
-    const roots=[document.getElementById('app-shell-sidebar'),visibleComposer()].filter(Boolean),seen=new Set();
-    for(const root of roots)for(let fiber=currentNativeFiber(root),depth=0;fiber&&depth<180&&!seen.has(fiber);fiber=fiber.return,depth++){
-      seen.add(fiber);
-      for(let hook=fiber.memoizedState,count=0;hook&&count<200;hook=hook.next,count++){
-        const handle=hook.memoizedState?.current;
-        if(typeof handle?.get!=='function'||typeof handle.watch!=='function'||!(handle.chain instanceof Map))continue;
-        try{const client=readers[0](handle,'local');if(typeof client?.sendRequest==='function')return client;}catch{}
-      }
+    const roots=[document.getElementById('app-shell-sidebar'),visibleComposer(),document.querySelector('[data-app-shell-focus-area="main"]')];
+    for(const handle of nativeStoreHandles(roots)){
+      try{const client=readers[0](handle,'local');if(typeof client?.sendRequest==='function')return client;}catch{}
     }
     return null;
   }
@@ -870,29 +865,30 @@
     const matches=Object.values(module).filter(value=>{
       if(typeof value!=='function'||value.length!==2)return false;
       let code;try{code=Function.prototype.toString.call(value);}catch{return false;}
-      return code.includes('threadRuntimeStatus')&&code.includes('.byKey.get(')&&code.includes('working:')&&code.includes('unread:');
+      return code.includes('threadRuntimeStatus')&&(code.includes('.byKey.get(')||code.includes('.getTask('))&&code.includes('working:')&&code.includes('unread:');
     });
     return matches.length===1?matches[0]:null;
   }
   function findNativeActivityHandle(scope){
-    const roots=[document.getElementById('app-shell-sidebar'),document.querySelector('[data-app-action-sidebar-thread-row]'),document.querySelector('[data-app-shell-focus-area="main"]')].filter(Boolean),seen=new Set();
-    for(const root of roots)for(let fiber=currentNativeFiber(root),depth=0;fiber&&depth<180&&!seen.has(fiber);fiber=fiber.return,depth++){
-      seen.add(fiber);
-      for(let hook=fiber.memoizedState,count=0;hook&&count<200;hook=hook.next,count++){
-        const handle=hook.memoizedState?.current;
-        if(typeof handle?.get==='function'&&typeof handle.watch==='function'&&handle.chain instanceof Map&&[...handle.chain.values()].includes(scope))return handle;
-      }
-    }
+    const roots=[document.getElementById('app-shell-sidebar'),document.querySelector('[data-app-action-sidebar-thread-row]'),document.querySelector('[data-app-shell-focus-area="main"]')];
+    for(const handle of nativeStoreHandles(roots))if([...handle.chain.values()].includes(scope))return handle;
     return null;
   }
-  function findModernActivitySource(scopes,mode){
+  function findModernActivitySource(scopes,mode,handle){
     let fallback=null;
     for(const scope of scopes)for(const members of scope.familyBindings.values())for(const [key,member]of members){
       if(typeof key!=='string'||!key.includes('"sidebarMode":"'+mode+'"'))continue;
       const cell=member?.value,atom=(cell?.cache==='signal'?scope.signalBindings:scope.cachedBindings)?.get(cell);
-      if(!atom)continue;
+      const graph=!!(handle&&scope.graph);
+      if(!cell||(!graph&&!atom))continue;
       try{
-        const value=scope.store.get(atom);if(!Array.isArray(value?.allSidebarItems))continue;
+        const value=graph?handle.get(cell):scope.store.get(atom);
+        if(graph&&Array.isArray(value?.threads)&&Array.isArray(value.allProjectGroups)){
+          const source={scope,cell,threads:true};
+          if(Array.isArray(value.pinnedThreadKeys))return source;
+          fallback=source;continue;
+        }
+        if(!Array.isArray(value?.allSidebarItems))continue;
         const source={scope,cell,atom};if(Array.isArray(value.recentRenderableThreadKeys))return source;fallback=source;
       }catch{} // A disposed, unrelated selector must not stop discovery.
     }
@@ -1034,21 +1030,61 @@
   // activity is opened, never to the retained, click-initialized view session.
   const legacyActivityBuild=Array.from(document.scripts||[]).some(s=>/\/assets\/index-[^/]+\.js(?:$|[?#])/.test(s.src));
   let priorityStore=null,priorityRecents=null,priorityConnecting=false,priorityRetry=null,priorityRetryMs=1000;
-  function appStoreHandle(){
-    const roots=[document.querySelector('[data-app-shell-focus-area="main"]'),document.getElementById('app-shell-sidebar')];
-    for(const root of roots)for(let fiber=currentNativeFiber(root);fiber;fiber=fiber.return){
-      for(let hook=fiber.memoizedState;hook;hook=hook.next){
-        const h=hook.memoizedState?.current;
-        if(h?.chain instanceof Map&&typeof h.watch==='function'&&typeof h.get==='function')return h;
+  function* nativeStoreHandles(roots){
+    const seenFibers=new Set(),seenHandles=new Set();
+    for(const root of roots)if(root)for(let fiber=currentNativeFiber(root);fiber&&!seenFibers.has(fiber);fiber=fiber.return){
+      seenFibers.add(fiber);
+      for(let hook=fiber.memoizedState,count=0;hook&&count<200;hook=hook.next,count++){
+        const state=hook.memoizedState;
+        // Current Codex uses a React memo tuple [handle, deps] instead of only a ref.
+        const memo=Array.isArray(state)&&state.length===2&&(state[1]===null||Array.isArray(state[1]))?state[0]:null;
+        for(const handle of [state?.current,memo,state]){
+          if(!(handle?.chain instanceof Map)||typeof handle.get!=='function'||typeof handle.watch!=='function'||seenHandles.has(handle))continue;
+          seenHandles.add(handle);yield handle;
+        }
       }
     }
-    return null;
+  }
+  function appStoreHandle(){
+    const roots=[document.getElementById('app-shell-sidebar'),document.querySelector('[data-app-shell-focus-area="main"]')];
+    return nativeStoreHandles(roots).next().value||null;
   }
   function rankedRecord(value){return !!value?.item&&typeof value.needsAttention==='boolean'&&typeof value.item.attentionState==='string';}
+  function graphRankedFamily(groups){
+    // 26.1209: both indicators now consume the unsorted catalog. The mode
+    // reconciler still requests the ranked family before building a view.
+    // Only match this specific synchronous dispatcher, never the open action.
+    const signature=/^function [\w$]+\(([\w$]+),([\w$]+)\)\{let ([\w$]+)=\1\.get\([\w$.]+\);null!=\3&&\3\.sidebarMode!==\2&&\([\w$]+\(\1\),null!=\2&&[\w$]+\(\1,\2\)\)\}$/;
+    const matches=new Set(groups.flat().filter(fn=>{
+      try{return typeof fn==='function'&&fn.length===2&&signature.test(Function.prototype.toString.call(fn));}catch{return false;}
+    }));
+    if(matches.size!==1)return null;
+    // Isolate reads and writes on a dummy node. Stop at the first ranked read:
+    // no live handle, navigation, state changes or activity view required.
+    const stop={},reconcile=matches.values().next().value;
+    let session,phase=0,family=null;
+    const dummy={node:{},get(key,mode){
+      if(phase===0&&mode===undefined){session=key;phase=1;return {sidebarMode:'other'};}
+      if(phase===3&&mode==='codex'&&key?.kind==='readable-family')family=key;
+      throw stop;
+    },set(key,value){
+      if(phase!==1||key!==session||value!==null)throw stop;
+      phase=2;
+    },resolve(){return {set(){if(phase!==2)throw stop;phase=3;}};}};
+    try{reconcile(dummy,'codex');}catch(error){if(error===stop)return family;}
+    return null;
+  }
   function findRankedStore(module,handle){
     const groups=(module.nativeModuleGroups||[Object.values(module)]).filter(group=>group.some(v=>{
       try{return typeof v==='function'&&/item:["']activity["']/.test(Function.prototype.toString.call(v));}catch{return false;}
     }));
+    if([...handle.chain.values()].some(scope=>scope?.graph)){
+      const family=graphRankedFamily(groups);
+      if(!family)return null;
+      const read=()=>handle.get(family,'codex'),rows=read();
+      if(!Array.isArray(rows)||!rows.every(rankedRecord))return null;
+      return {read,subscribe:notify=>handle.watch(({get})=>{get(family,'codex');notify();})};
+    }
     for(const kind of ['ordered','indicator'])for(const scope of new Set(handle.chain.values())){
       if(typeof scope?.store?.sub!=='function')continue;
       for(const group of groups)for(const selector of group){
@@ -1078,13 +1114,34 @@
               ranked=dep;return true;
             }};
           });
-          if(result===true&&ranked)return {store:scope.store,atom:ranked};
+          if(result===true&&ranked)return {read:()=>scope.store.get(ranked),subscribe:notify=>scope.store.sub(ranked,notify)};
         }catch{} // Other read-only families in the same module have different contracts.
       }
     }
     return null;
   }
-  function rankedRecentData(catalog,get,readAttention){
+  function findGraphTaskReader(module,readAttention){
+    // The thread index has identity/project data only. Read the summary
+    // through the sibling task selector, including its live-chat fallback.
+    const groups=(module.nativeModuleGroups||[]).filter(group=>group.includes(readAttention));
+    const matches=new Set(groups.flat().filter(fn=>{
+      try{if(typeof fn!=='function'||fn.length!==2)return false;
+        const code=Function.prototype.toString.call(fn);return code.includes('.getTask(')&&code.includes('.summary.hasUnreadTurn');
+      }catch{return false;}
+    }));
+    return matches.size===1?matches.values().next().value:null;
+  }
+  function rankedRecentData(catalog,get,readAttention,readTask){
+    if(readTask){
+      const pinned=new Set(catalog.pinnedThreadKeys||[]),allSidebarItems=[];
+      for(const thread of catalog.threads){
+        if(thread?.kind!=='local'||!thread.key||isSubagentConversation(thread.summary))continue;
+        const task=readTask(get,thread.key);
+        if(task?.kind!=='local'||task.key!==thread.key||!task.summary)continue;
+        allSidebarItems.push({task,isPinned:thread.isPinned||pinned.has(thread.key)});
+      }
+      catalog={...catalog,allSidebarItems};
+    }
     const records=projectModernNativeTasks(catalog,get,readAttention),byKey=new Map();
     for(const {item} of records){
       const entry=item.threadEntry;
@@ -1102,13 +1159,15 @@
       threadEntry:detail?{...detail.threadEntry,...entry,summary:entry.summary||detail.threadEntry.summary,catalogTitle:entry.catalogTitle||detail.threadEntry.catalogTitle}:entry};
   }
   function connectPriorityRecents(module,handle){
-    const source=findModernActivitySource([...new Set(handle.chain.values())].filter(scope=>scope?.familyBindings instanceof Map),'codex');
+    const source=findModernActivitySource([...new Set(handle.chain.values())].filter(scope=>scope?.familyBindings instanceof Map),'codex',handle);
     const readAttention=findNativeAttentionReader(module);
     if(!source||!readAttention)return;
+    const readTask=source.threads?findGraphTaskReader(module,readAttention):null;
+    if(source.threads&&!readTask)return;
     const recents={items:[],byKey:new Map(),cleanup:null};
     recents.cleanup=handle.watch(({get})=>{
       if(disposed)return;
-      Object.assign(recents,rankedRecentData(get(source.cell),get,readAttention));
+      Object.assign(recents,rankedRecentData(get(source.cell),get,readAttention,readTask));
       scheduleUIRefresh();
     });
     priorityRecents=recents;
@@ -1128,10 +1187,10 @@
     try{
       const handle=appStoreHandle();if(!handle)return;
       const module=await loadInitialModule();if(disposed)return;
-      if(!priorityStore){
+      if(!priorityStore)try{
         const source=findRankedStore(module,handle);
-        if(source){source.cleanup=source.store.sub(source.atom,scheduleUIRefresh);priorityStore=source;scheduleUIRefresh();}
-      }
+        if(source){source.cleanup=source.subscribe(scheduleUIRefresh);priorityStore=source;scheduleUIRefresh();}
+      }catch{} // A lazy priority selector must not block the recent catalog.
       if(!priorityRecents)connectPriorityRecents(module,handle);
     }catch{}finally{
       priorityConnecting=false;
@@ -1142,7 +1201,7 @@
   function readRankedSnapshot(){
     let priority=[];
     if(priorityStore)try{
-      const rows=priorityStore.store.get(priorityStore.atom);
+      const rows=priorityStore.read();
       if(!Array.isArray(rows))throw Error('priority store unavailable');
       priority=nativeActivityTaskItems(rows).map(item=>enrichRankedItem(item,priorityRecents?.byKey));
     }catch{const old=priorityStore;priorityStore=null;old.cleanup?.();}
@@ -1204,7 +1263,8 @@
     if(skillRetryTimer){clearTimeout(skillRetryTimer);skillRetryTimer=null;}skillLoadError=false;
     skillLoadPromise=(async()=>{
       try{
-        const client=nativeClient||findNativeRuntimeClient()||await findNativeRequestClient();
+        const runtime=nativeClient||findNativeRuntimeClient();
+        const client=typeof runtime?.sendRequest==='function'?runtime:await findNativeRequestClient();
         if(typeof client?.sendRequest!=='function')throw Error('Skill runtime unavailable');
         const response=await client.sendRequest('skills/list',force?{forceReload:true}:{});
         if(!Array.isArray(response?.data))throw Error('Invalid skill catalog');
@@ -1396,7 +1456,7 @@
   window[KEY]={version:VERSION,dispose,refreshUI:mountPanel,refreshSnapshot,setQuickBarEnabled,setAllowDismissedReturn,setUiLanguagePreference,
     get quickBarEnabled(){return quickBarEnabled;},get allowDismissedReturn(){return allowDismissedReturn;},get uiLanguage(){return uiLanguage;},get uiLanguagePreference(){return uiLanguagePreference;},get performanceStats(){return {...performanceStats};},get runtimeConnected(){return !!nativeClient;},
     getActiveThreadId:()=>recentActiveId,getObservedRunningIds:()=>recentItems.filter(item=>item.running).map(item=>item.id),
-    getQuickbarState:()=>({visible:recentItems.map(item=>({id:item.id,state:item.state,active:item.active,nativeAttention:item.nativeAttention})),nativeSubscribed:!!(priorityStore||modernActivityBridge?.cleanup||nativeActivityBridge?.cleanups.length),source:legacyActivityBuild?'native-activity':'native-priority-store'}),
+    getQuickbarState:()=>({visible:recentItems.map(item=>({id:item.id,state:item.state,active:item.active,nativeAttention:item.nativeAttention})),nativeSubscribed:!!(priorityStore||modernActivityBridge?.cleanup||nativeActivityBridge?.cleanups.length),recentsSubscribed:!!priorityRecents,source:legacyActivityBuild?'native-activity':'native-priority-store'}),
     getSkillPanelState:()=>({favoritesHidden:skillFavoritesHidden,loaded:!!skillCatalogLoadedAt,loading:!!skillLoadPromise,error:skillLoadError,count:globalSkills.length,pinned:skillPins.slice(),favorites:selectFavoriteSkills(globalSkills,skillPins).map(skill=>({id:skill.id,name:skill.name})),limit:null})
   };
   mountPanel();void connectRuntime();

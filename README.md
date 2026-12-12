@@ -1,8 +1,20 @@
 # Codex 侧栏增强 | Codex Sidebar Enhancement
 
-Windows 版 Codex 自制桌面增强。当前源码与本机安装为 **0.4.57 四功能精简版**；已导出的分发 ZIP 仍为 **0.4.46**，不包含本次更新。
+Windows 版 Codex 自制桌面增强。当前源码与本机安装为 **0.4.59 四功能精简版**；已导出的分发 ZIP 仍为 **0.4.46**，不包含本次更新。
 
-A Windows desktop enhancement for Codex. Source and local installation: **0.4.57, four-feature edition**. The existing distribution ZIP remains **0.4.46** and does not include this update.
+A Windows desktop enhancement for Codex. Source and local installation: **0.4.59, four-feature edition**. The existing distribution ZIP remains **0.4.46** and does not include this update.
+
+## 2026-12-12 适配 Windows Codex 26.1209.2770.0（0.4.59）
+
+修复更新后快捷会话栏为空的问题。新版分别提供会话索引、详情和状态，增强现在订阅原生优先事项和最近会话，并按会话标识补齐标题及项目名。保留原生顺序、手动隐藏规则和 20 张卡片上限。
+
+Version 0.4.59 restores quick-chat cards, their native ordering, titles and project labels on Windows Codex 26.1209.2770.0.
+
+## 2026-12-07 适配 Windows Codex 26.1201.5006.0（0.4.58）
+
+新版将应用状态句柄放入 React 的 memo 状态。增强现在同时识别新旧句柄，恢复原生快捷会话订阅和全局 Skill 目录读取。已在本机热更新验证：快捷栏显示 20 张卡片，原有 8 项 Skill 收藏可读且可收起，额度和设置正常。未重启 Codex，未重新导出 ZIP。
+
+Source and local installation 0.4.58 restore the native quick-chat subscription and Skill catalog on Windows Codex 26.1201.5006.0. The Windows installer ZIP remains 0.4.46.
 
 ## 2026-12-02 收藏 Skill 显示/隐藏（0.4.57）
 
@@ -140,7 +152,7 @@ Source and locally hot-loaded script **0.4.47.7** have been verified against ins
 
 ## 一键安装 | Quick Installation
 
-**以下下载为旧版 0.4.46，不包含本机 0.4.56 的精简及收藏栏改动。**
+**以下下载为旧版 0.4.46，不包含当前 0.4.59 的精简功能及新版 Codex 适配。**
 
 - [Windows 安装包（支持符合条件的热更新） | Windows installer (hot update when supported)](exports/Codex侧栏增强-0.4.46-Windows.zip)
 - [交给其他 Codex 的一键安装说明 | One-click installation instructions for another Codex](exports/Codex侧栏增强-0.4.46/交给其他Codex一键安装.md)

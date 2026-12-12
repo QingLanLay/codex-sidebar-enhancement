@@ -7,9 +7,18 @@ test('旧版 ESM 入口仍可加载原生初始模块',async()=>{const url='app:
 test('新版 Rspack 仅读取已加载模块并合并重复导出',async()=>{const chunk='app://-/assets/123.chunk.js',entry='app://-/assets/456.entry.js',reader=()=>{},trap=()=>{throw Error('factory executed')};const h=loader([chunk,entry],{[chunk]:'export const __webpack_modules__={}',[entry]:'export { runtime as __webpack_require__ }'},{[entry]:{__webpack_require__:{m:{trap},c:{one:{exports:{reader}},two:{exports:{alias:reader}}}}}});assert.deepEqual(Object.values(await h.c.loadInitialModule()),[reader]);assert.deepEqual(h.imports,[entry]);});
 test('并发读取共享模块加载结果',async()=>{const entry='app://-/assets/1.entry.js',h=loader([entry],{[entry]:'__webpack_require__'},{[entry]:{__webpack_require__:{c:{one:{exports:{value:1}}}}}});await Promise.all([h.c.loadInitialModule(),h.c.loadInitialModule()]);assert.equal(h.imports.length,1);});
 test('模块尚未就绪时允许下次重新读取',async()=>{const h=loader([],{},{});await assert.rejects(h.c.loadInitialModule(),/unavailable/);await assert.rejects(h.c.loadInitialModule(),/unavailable/);});
-function requestContext(exports,handle){let reads=0;const root={},fiber={memoizedState:{memoizedState:{current:handle}}};const c=vm.createContext({Map,Set,loadInitialModule:async()=>exports,document:{getElementById:()=>root},visibleComposer:()=>null,currentNativeFiber:()=>fiber});vm.runInContext(section('  async function findNativeRequestClient(){','  let runtimeLastAttempt=0;'),c);return c;}
+function requestContext(exports,handle,shape=h=>({current:h})){
+  const root={},fiber={memoizedState:{memoizedState:shape(handle)}};
+  const c=vm.createContext({Map,Set,loadInitialModule:async()=>exports,document:{getElementById:()=>root,querySelector:()=>null},visibleComposer:()=>null,currentNativeFiber:()=>fiber});
+  vm.runInContext(section('  function* nativeStoreHandles(','  function appStoreHandle(')+section('  async function findNativeRequestClient(){','  let runtimeLastAttempt=0;'),c);return c;
+}
 function requestReader(handle,host){if(false)handle.watch(()=>{});handle.rpc;return handle.forHost(host);}
 test('新版请求使用原生完整 RPC 提供器',async()=>{const rpc={sendRequest:()=>{}},hosts=[],c=requestContext({reader:requestReader},{get(){},watch(){},chain:new Map(),forHost:host=>{hosts.push(host);return rpc;}});assert.equal(await c.findNativeRequestClient(),rpc);assert.deepEqual(hosts,['local']);});
+test('新版 React useMemo 中的句柄仍能取得本地 Skill 请求接口',async()=>{
+  const rpc={sendRequest:()=>{}},hosts=[],h={get(){},watch(){},chain:new Map(),forHost:host=>{hosts.push(host);return rpc;}};
+  const c=requestContext({reader:requestReader},h,v=>[v,[v.chain]]);
+  assert.equal(await c.findNativeRequestClient(),rpc);assert.deepEqual(hosts,['local']);
+});
 test('RPC 读取器存在歧义时不执行候选函数',async()=>{let calls=0;const h={get(){},watch(){},chain:new Map(),forHost:()=>{calls++;}},c=requestContext({a:requestReader,b:requestReader},h);assert.equal(await c.findNativeRequestClient(),null);assert.equal(calls,0);});
 test('无完整 RPC 提供器时返回空结果',async()=>{const c=requestContext({reader:requestReader},{get(){},watch(){},chain:new Map(),forHost:()=>null});assert.equal(await c.findNativeRequestClient(),null);});
 test('旧活动投影存在时仍发现新版完整目录',()=>{assert(source.includes('    ensureModernActivityBridge(scopes,mode);'));assert(!source.includes('if(!taskSource)ensureModernActivityBridge'));});

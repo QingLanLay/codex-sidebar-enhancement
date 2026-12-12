@@ -1,6 +1,16 @@
-# Codex 侧栏增强 0.4.57 · 四功能精简版
+# Codex 侧栏增强 0.4.59 · 四功能精简版
 
-当前源码与本机安装为 **0.4.57**，分发 ZIP 仍为 **0.4.46**。下方带版本号的旧更新记录只作历史参考；当前功能以本节及「功能（0.4.57）」为准。
+当前源码与本机安装为 **0.4.59**，分发 ZIP 仍为 **0.4.46**。下方带版本号的旧更新记录只作历史参考；当前功能以本节及「功能（0.4.59）」为准。
+
+## 2026-12-12 适配 Windows Codex 26.1209.2770.0（0.4.59）
+
+修复更新后快捷会话栏为空的问题。新版分别提供会话索引、详情和状态，增强现在订阅原生优先事项和最近会话，并按会话标识补齐标题及项目名。保留原生顺序、手动隐藏规则和 20 张卡片上限。
+
+本机已热加载验证：20 张会话卡片均有标题和项目名，当前选中项与原生侧栏一致。Skill 面板、额度和设置正常。78 项自动化测试通过，覆盖新版订阅、最近会话补位、旧版兼容及取消订阅。未重新导出安装包。
+
+## 2026-12-07 适配 Windows Codex 26.1201.5006.0（0.4.58）
+
+新版将应用状态句柄放入 React 的 memo 状态。增强现在同时识别新旧句柄，恢复原生快捷会话订阅和全局 Skill 目录读取。已在本机热更新验证：快捷栏显示 20 张卡片，原有 8 项 Skill 收藏可读且可收起，额度和设置正常。未重启 Codex，未重新导出 ZIP。
 
 ## 2026-12-02 收藏 Skill 显示/隐藏（0.4.57）
 
@@ -104,7 +114,7 @@ Local script **0.4.50** supports Windows Codex **26.1103.4239.0**, including the
 
 ## 安装
 
-以下 ZIP 安装说明对应已导出的 **0.4.46**；本机 **0.4.57** 已更新，尚未导出新版 ZIP。
+以下 ZIP 安装说明对应已导出的 **0.4.46**；本机 **0.4.59** 已更新，尚未导出新版 ZIP。
 
 1. 目标电脑安装 Windows Codex **26.924.1866.0 或更新版本** 和 **Node.js 22+**（https://nodejs.org/）。安装器会校验 Windows 程序包入口，不会因新版构建号变化而直接拒绝；若新版内部界面变化，仍可能需要更新插件脚本。
 2. 解压整个压缩包，双击“安装.cmd”，或让 Codex 按《交给其他Codex一键安装.md》执行。安装器会校验包内文件，无需管理员权限。
@@ -120,7 +130,7 @@ Codex 更新后内部接口可能变化，需要新版增强；安装器会检�
 
 侧栏脚本通过原子替换写入，已运行的注入监视器会在约 5 秒内重新读取新脚本；安装器等待当前页面报告新版本后，才输出 `mode=hot-update`。如 `inject.cjs` 变化，安装器只重启后台 Node 监视器，不重启 Codex。文件替换前的版本保存在安装目录 `backups` 子目录。首次安装如果 Codex 没有调试端口，则只能配置快捷方式并在下一次启动时加载。
 
-## 功能（0.4.57）
+## 功能（0.4.59）
 
 1. **快捷会话栏**：最多 20 张卡片，采用原生优先事项与最近会话顺序和状态；保留主会话导航、滚动到最新、手动移除和恢复。运行卡可右键「手动隐藏运行项目」，不停止任务；原生提问、权限确认或设置页面出现时自动避让。
 2. **第三方额度显示**：额度接口配置、隐藏/显示和额度项切换；每 60 秒请求一次，多窗口共用结果，保存额度配置后刷新。
@@ -149,7 +159,7 @@ DIY 桌面增强，不是官方插件市场扩展。包含 EXE 源码，运行�
 
 The plugin UI follows the Codex interface language by default. In Settings, choose **Follow Codex**, **Chinese (Simplified)**, or **English**; the choice takes effect immediately and is saved locally.
 
-### Features (0.4.57)
+### Features (0.4.59)
 
 - **Session quick bar:** up to 20 cards using native order and status. Preserve main-chat navigation, removal/restoration and temporary hiding for native requests. Running cards can be manually hidden without stopping the task.
 - **Third-party quota display:** configurable usage endpoint, shared requests across windows, and a 60-second refresh interval.
