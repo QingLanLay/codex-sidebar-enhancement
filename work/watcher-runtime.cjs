@@ -1,5 +1,6 @@
 'use strict';
 const net=require('node:net');
+const fs=require('node:fs');
 function createCdpPool({WebSocketImpl=WebSocket,timeoutMs=5000}={}){
   const sessions=new Map();let sequence=0;
   function dispose(url,error=new Error('CDP connection closed')){
@@ -43,15 +44,34 @@ function changedFields(previous,next,force=false){
 function parseDebugPorts(rows){
   return [...new Set(rows.filter(row=>row.Name==='ChatGPT.exe'&&!/--type=/.test(row.CommandLine||'')).map(row=>Number(row.CommandLine?.match(/--remote-debugging-port[=\s]+(\d+)/)?.[1])).filter(port=>Number.isInteger(port)&&port>=1024&&port<=65535))];
 }
+function isAppTarget(target){
+  return target.type==='page'&&target.url?.startsWith('app://-/')&&!/quick-chat|prewarm|avatar-overlay/i.test(target.url)&&!!target.webSocketDebuggerUrl;
+}
 async function acquireWatcher(port,onPort,pipeName,onStop=()=>{}){
   const server=net.createServer(socket=>{let input='';socket.setTimeout(2000,()=>socket.destroy());socket.on('error',()=>{});socket.on('data',chunk=>{input+=chunk;if(input.length>64)return socket.destroy();if(!input.includes('\n'))return;if(input.trim()==='stop'){onStop();socket.end('ok');return;}const next=Number(input.trim());if(Number.isInteger(next)&&next>=1024&&next<=65535)onPort(next);socket.end('ok');});});
   return new Promise((resolve,reject)=>{
-    server.once('error',error=>{
-      if(error.code!=='EADDRINUSE')return reject(error);
-      const socket=net.connect(pipeName,()=>socket.write(String(port)+'\n'));socket.setTimeout(2000,()=>socket.destroy(new Error('Watcher handoff timeout')));
-      socket.once('error',reject);socket.once('data',()=>{socket.end();resolve(null);});
-    });
-    server.listen(pipeName,()=>resolve(server));
+    let recovered=false;
+    const listen=()=>{
+      server.once('error',error=>{
+        if(error.code!=='EADDRINUSE')return reject(error);
+        let stale=null;
+        if(process.platform!=='win32')try{stale=fs.lstatSync(pipeName);}catch{}
+        const socket=net.connect(pipeName,()=>socket.write(String(port)+'\n'));
+        socket.setTimeout(2000,()=>socket.destroy(new Error('Watcher handoff timeout')));
+        socket.once('error',failure=>{
+          if(process.platform==='win32'||recovered||!['ECONNREFUSED','ENOENT'].includes(failure.code))return reject(failure);
+          recovered=true;
+          try{
+            const current=fs.lstatSync(pipeName);
+            if(stale&&current.isSocket()&&current.uid===process.getuid()&&current.ino===stale.ino&&current.dev===stale.dev)fs.unlinkSync(pipeName);
+          }catch(e){if(e.code!=='ENOENT')return reject(e);}
+          listen();
+        });
+        socket.once('data',()=>{socket.end();resolve(null);});
+      });
+      server.listen(pipeName,()=>resolve(server));
+    };
+    listen();
   });
 }
-module.exports={createCdpPool,changedFields,parseDebugPorts,acquireWatcher};
+module.exports={createCdpPool,changedFields,parseDebugPorts,acquireWatcher,isAppTarget};

@@ -31,7 +31,7 @@ test('保留四项功能，后台不再读取任何聊天数据库、全量目�
 });
 test('额度每六十秒请求一次，多个页面共用一次请求',async()=>{
   let time=100000,calls=0,resolve;
-  const c=vm.createContext({Date:{now:()=>time},usageFetchedAt:0,usageRefreshing:false,usageSnapshot:null,process:{env:{LOCALAPPDATA:'x'}},path:{join:()=>''},os:{homedir:()=>''},fs:{existsSync:()=>true,readFileSync:()=>JSON.stringify({url:'http://localhost',key:'test'})},URL,AbortSignal,fetch:async()=>{calls++;await new Promise(r=>{resolve=r;});return {ok:true,json:async()=>({quotas:[]})};}});
+  const c=vm.createContext({Date:{now:()=>time},usageFetchedAt:0,usageRefreshing:false,usageSnapshot:null,usageConfigPath:'test',process:{env:{LOCALAPPDATA:'x'}},path:{join:()=>''},os:{homedir:()=>''},fs:{existsSync:()=>true,readFileSync:()=>JSON.stringify({url:'http://localhost',key:'test'})},URL,AbortSignal,fetch:async()=>{calls++;await new Promise(r=>{resolve=r;});return {ok:true,json:async()=>({quotas:[]})};}});
   vm.runInContext(injector.slice(injector.indexOf('async function refreshUsage('),injector.indexOf('const logPath=')),c);
   const a=c.refreshUsage();await c.refreshUsage();assert.equal(calls,1);resolve();await a;time+=59999;await c.refreshUsage();assert.equal(calls,1);time++;const b=c.refreshUsage();assert.equal(calls,2);resolve();await b;
 });

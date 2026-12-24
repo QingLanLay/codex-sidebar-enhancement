@@ -1,8 +1,19 @@
 # Codex 侧栏增强 | Codex Sidebar Enhancement
 
-Windows 版 Codex 自制桌面增强。当前源码与本机安装为 **0.4.59 四功能精简版**；已导出的分发 ZIP 仍为 **0.4.46**，不包含本次更新。
+Codex 自制桌面增强。当前源码为 **0.4.60**，新增 macOS 启动器与安装包，沿用原四功能精简版及 Windows 启动器。Windows 分发 ZIP 仍为 **0.4.46**。
 
-A Windows desktop enhancement for Codex. Source and local installation: **0.4.59, four-feature edition**. The existing distribution ZIP remains **0.4.46** and does not include this update.
+A desktop enhancement for Codex. Source version **0.4.60** adds a macOS launcher and installer while preserving the four-feature edition and Windows launcher. The Windows distribution ZIP remains **0.4.46**.
+
+## 2026-12-24 macOS 适配（0.4.60） | macOS support
+
+新增 Mac 一键安装、Finder 启动入口、用户级 launchd 后台恢复、Unix socket 单实例通信和 macOS 私有额度配置路径。兼容 Codex 26.1212.41730 的新版原生优先事项选择器。
+
+- [macOS 安装包 | macOS installer](exports/Codex侧栏增强-0.4.60-macOS.zip)
+- [Mac 安装、启动与卸载说明 | macOS installation guide](work/README-macOS.md)
+
+安装完成后，从 `~/Applications` 打开「Codex 侧栏增强」。首次启动需要使用 `⌘Q` 完全退出普通 Codex，再打开增强入口。已在 Apple Silicon macOS 26.5 验证独立实例的实际注入、热加载恢复、额度模拟请求及后台恢复；登录后四项界面的最终验收仍需完成。
+
+Install the macOS package, fully quit the regular Codex app, and open **Codex 侧栏增强** from `~/Applications`. The current Apple Silicon build was tested for injection, reload and local usage configuration using an isolated instance. Signed-in UI verification is pending.
 
 ## 2026-12-12 适配 Windows Codex 26.1209.2770.0（0.4.59）
 
@@ -152,7 +163,7 @@ Source and locally hot-loaded script **0.4.47.7** have been verified against ins
 
 ## 一键安装 | Quick Installation
 
-**以下下载为旧版 0.4.46，不包含当前 0.4.59 的精简功能及新版 Codex 适配。**
+**以下 Windows 下载为旧版 0.4.46；macOS 0.4.60 下载请见顶部适配说明。**
 
 - [Windows 安装包（支持符合条件的热更新） | Windows installer (hot update when supported)](exports/Codex侧栏增强-0.4.46-Windows.zip)
 - [交给其他 Codex 的一键安装说明 | One-click installation instructions for another Codex](exports/Codex侧栏增强-0.4.46/交给其他Codex一键安装.md)

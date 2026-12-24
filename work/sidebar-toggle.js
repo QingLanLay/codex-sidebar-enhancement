@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   if(window.top!==window||/avatar-overlay|quick-chat|prewarm/.test(location.href))return;
-  const KEY='__sidebarToggleProbe',VERSION='0.4.59',UI_LANGUAGE_KEY='diy-sidebar-ui-language';
+  const KEY='__sidebarToggleProbe',VERSION='0.4.60',UI_LANGUAGE_KEY='diy-sidebar-ui-language';
   if(window[KEY]?.version===VERSION&&!window[KEY]?.disposed)return;
   window[KEY]?.dispose?.();
   for(const id of ['diy-sidebar-toggle-probe','diy-input-history','diy-input-history-panel','diy-input-history-expand','diy-recent-projects','diy-usage-settings','diy-quickbar-dock','diy-global-skills'])document.getElementById(id)?.remove();
@@ -1063,14 +1063,27 @@
     // no live handle, navigation, state changes or activity view required.
     const stop={},reconcile=matches.values().next().value;
     let session,phase=0,family=null;
+    function captureRanked(key,mode){
+      if(mode==='codex'&&key?.kind==='readable-family')family=key;
+      throw stop;
+    }
+    function resetCell(key,value){
+      if(phase===1&&key===session&&value===null){phase=2;return;}
+      if(phase===2&&key!==session&&typeof value==='function'){phase=3;return;}
+      throw stop;
+    }
     const dummy={node:{},get(key,mode){
       if(phase===0&&mode===undefined){session=key;phase=1;return {sidebarMode:'other'};}
-      if(phase===3&&mode==='codex'&&key?.kind==='readable-family')family=key;
+      if(phase===3&&mode==='codex')captureRanked(key,mode);
+      // 26.1212 resolves both reset cells, reads a mode-independent option,
+      // and subscribes to the ranked list inside a watch callback.
+      if(phase===3&&mode===undefined&&key!==session){phase=4;return undefined;}
       throw stop;
-    },set(key,value){
-      if(phase!==1||key!==session||value!==null)throw stop;
-      phase=2;
-    },resolve(){return {set(){if(phase!==2)throw stop;phase=3;}};}};
+    },set:resetCell,resolve(key){return {set(value){resetCell(key,value);}};},watch(callback){
+      if(phase!==4||typeof callback!=='function')throw stop;
+      callback({get:captureRanked});
+      throw stop;
+    }};
     try{reconcile(dummy,'codex');}catch(error){if(error===stop)return family;}
     return null;
   }
