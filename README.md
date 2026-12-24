@@ -1,8 +1,15 @@
 # Codex 侧栏增强 | Codex Sidebar Enhancement
 
-Codex 自制桌面增强。当前源码为 **0.4.60**，新增 macOS 启动器与安装包，沿用原四功能精简版及 Windows 启动器。Windows 分发 ZIP 仍为 **0.4.46**。
+Codex 自制桌面增强。当前源码为 **0.4.61**。macOS 支持三项桌面增强功能及金色 GPT 启动图标；Windows 版沿用原四功能精简方案，分发 ZIP 仍为 **0.4.46**。
 
-A desktop enhancement for Codex. Source version **0.4.60** adds a macOS launcher and installer while preserving the four-feature edition and Windows launcher. The Windows distribution ZIP remains **0.4.46**.
+A desktop enhancement for Codex. Source version **0.4.61** removes the third-party quota integration on macOS, moves favorite Skills to its location, and adds a gold GPT launcher icon. The Windows launcher retains its four-feature edition. The Windows distribution ZIP remains **0.4.46**.
+
+## 2026-12-24 macOS 收藏栏与金色图标（0.4.61）
+
+Mac 版移除第三方额度卡、接口设置及后台额度请求；收藏 Skill 栏移动到原额度位置，收起时占用原卡片尺寸，展开时向上延伸。增强启动器使用金色 GPT 图标。已验证当前登录客户端热更新、8 项 Skill 收藏及 Finder 图标，84 项自动化测试通过。
+
+- [macOS 0.4.61 安装包 | macOS installer](exports/Codex侧栏增强-0.4.61-macOS.zip)
+- [Mac 安装、启动与卸载说明 | macOS installation guide](work/README-macOS.md)
 
 ## 2026-12-24 macOS 适配（0.4.60） | macOS support
 
@@ -163,7 +170,7 @@ Source and locally hot-loaded script **0.4.47.7** have been verified against ins
 
 ## 一键安装 | Quick Installation
 
-**以下 Windows 下载为旧版 0.4.46；macOS 0.4.60 下载请见顶部适配说明。**
+**以下 Windows 下载为旧版 0.4.46；macOS 最新版下载请见顶部适配说明。**
 
 - [Windows 安装包（支持符合条件的热更新） | Windows installer (hot update when supported)](exports/Codex侧栏增强-0.4.46-Windows.zip)
 - [交给其他 Codex 的一键安装说明 | One-click installation instructions for another Codex](exports/Codex侧栏增强-0.4.46/交给其他Codex一键安装.md)

@@ -1,10 +1,12 @@
 (() => {
   'use strict';
   if(window.top!==window||/avatar-overlay|quick-chat|prewarm/.test(location.href))return;
-  const KEY='__sidebarToggleProbe',VERSION='0.4.60',UI_LANGUAGE_KEY='diy-sidebar-ui-language';
+  const KEY='__sidebarToggleProbe',VERSION='0.4.61',UI_LANGUAGE_KEY='diy-sidebar-ui-language';
   if(window[KEY]?.version===VERSION&&!window[KEY]?.disposed)return;
   window[KEY]?.dispose?.();
-  for(const id of ['diy-sidebar-toggle-probe','diy-input-history','diy-input-history-panel','diy-input-history-expand','diy-recent-projects','diy-usage-settings','diy-quickbar-dock','diy-global-skills'])document.getElementById(id)?.remove();
+  const showUsageApi=!/^mac/i.test(navigator.userAgentData?.platform||navigator.platform||'');
+  const settingsId=showUsageApi?'diy-usage-settings':'diy-sidebar-settings';
+  for(const id of ['diy-sidebar-toggle-probe','diy-input-history','diy-input-history-panel','diy-input-history-expand','diy-recent-projects','diy-usage-settings','diy-sidebar-settings','diy-quickbar-dock','diy-global-skills'])document.getElementById(id)?.remove();
   // Release obsolete renderer snapshots, not the native data or files on disk.
   for(const key of ['__diySidebarSnapshotReady','__diySidebarProjects','__diySidebarTimes','__diySidebarRecent','__diySidebarRecentProjects','__diyInputHistoryThreadId','__diyInputHistory'])delete window[key];
   let nativeClient=null,nativeUnsubscribe=null,disposed=false,runtimeConnecting=false,uiRefreshTimer=null;
@@ -13,7 +15,7 @@
   function later(fn,ms){const id=setTimeout(()=>{timers.delete(id);if(!disposed)fn();},ms);timers.add(id);return id;}
   function stored(key,fallback=null){try{return localStorage.getItem(key)??fallback;}catch{return fallback;}}
   function save(key,value){try{localStorage.setItem(key,value);}catch{}}
-  let quickBarEnabled=stored('diy-quickbar-enabled')!=='off',allowDismissedReturn=stored('diy-dismissed-recent-return-on-update')!=='off',usageHidden=stored('diy-usage-hidden')==='on';
+  let quickBarEnabled=stored('diy-quickbar-enabled')!=='off',allowDismissedReturn=stored('diy-dismissed-recent-return-on-update')!=='off',usageHidden=showUsageApi&&stored('diy-usage-hidden')==='on';
   let uiLanguagePreference=stored(UI_LANGUAGE_KEY,'auto'),settingsFormRefresh=null;
   function detectUiLanguage(){if(['zh','en'].includes(uiLanguagePreference))return uiLanguagePreference;return (document.documentElement.lang||navigator.language||'zh-CN').toLowerCase().startsWith('zh')?'zh':'en';}
   let uiLanguage=detectUiLanguage();
@@ -108,7 +110,7 @@
   };
   const L=text=>uiLanguage==='en'?(englishText[text]||text):text;
 
-  Object.assign(englishText,{'每 60 秒刷新':'Refreshes every 60 seconds','没有匹配的 Skill':'No matching skills','收藏 Skill':'Favorite Skills','隐藏':'Hide','显示':'Show','隐藏收藏 Skill':'Hide favorite Skills','显示收藏 Skill':'Show favorite Skills','管理收藏':'Manage favorites','已收藏':'Favorites','全部 Skill':'All Skills','收藏数量不限':'Unlimited favorites','还没有收藏，点击“管理收藏”添加':'No favorites yet. Use Manage favorites to add some.','添加到当前会话':'Add to current chat','已加入输入框，未发送':'Added to the composer, not sent','请选择一个可输入的会话':'Open an editable chat first','搜索 Skill 名称或说明':'Search skill names or descriptions','取消收藏':'Remove favorite','收藏':'Favorite','只保留快捷栏、额度、Skill 和后台恢复':'Quick bar, quota, skills and background recovery only'});
+  Object.assign(englishText,{'每 60 秒刷新':'Refreshes every 60 seconds','没有匹配的 Skill':'No matching skills','收藏 Skill':'Favorite Skills','隐藏':'Hide','显示':'Show','隐藏收藏 Skill':'Hide favorite Skills','显示收藏 Skill':'Show favorite Skills','管理收藏':'Manage favorites','已收藏':'Favorites','全部 Skill':'All Skills','收藏数量不限':'Unlimited favorites','还没有收藏，点击“管理收藏”添加':'No favorites yet. Use Manage favorites to add some.','添加到当前会话':'Add to current chat','已加入输入框，未发送':'Added to the composer, not sent','请选择一个可输入的会话':'Open an editable chat first','搜索 Skill 名称或说明':'Search skill names or descriptions','取消收藏':'Remove favorite','收藏':'Favorite','只保留快捷栏、额度、Skill 和后台恢复':'Quick bar, quota, skills and background recovery only','快捷会话、Skill 收藏和后台恢复':'Quick chats, favorite skills and background recovery'});
 
   // BEGIN UX MODEL
 
@@ -240,7 +242,7 @@
     for(let i=0;fiber&&i<45;fiber=fiber.return,i++)if(predicate(fiber.memoizedProps||{}))return fiber.memoizedProps;
     return null;
   };
-  const pluginSelector='#diy-quickbar-dock,#diy-usage-settings,#diy-global-skills,#diy-quick-actions';
+  const pluginSelector='#diy-quickbar-dock,#diy-usage-settings,#diy-sidebar-settings,#diy-global-skills,#diy-quick-actions';
   function pluginMutation(record){
     const own=node=>!!(node?.nodeType===1?node:node?.parentElement)?.closest?.(pluginSelector);
     return own(record.target)||(record.type==='childList'&&record.addedNodes.length+record.removedNodes.length>0&&[...record.addedNodes,...record.removedNodes].every(own));
@@ -249,7 +251,7 @@
   const compactCSS=document.createElement('style');compactCSS.id='diy-sidebar-compact-css';
   compactCSS.textContent=`
     #diy-quickbar-dock{position:relative;display:flex;align-items:flex-start;gap:5px;width:100%;min-width:0;margin-top:5px;color:inherit;font:12px system-ui;}
-    #diy-quickbar-dock button,#diy-global-skills button,#diy-usage-settings button{color:inherit;cursor:pointer;font:inherit;}
+    #diy-quickbar-dock button,#diy-global-skills button,#diy-usage-settings button,#diy-sidebar-settings button{color:inherit;cursor:pointer;font:inherit;}
     #diy-quickbar-dock [hidden],#diy-global-skills [hidden]{display:none!important;}
     #diy-quickbar-dock[data-diy-request-collapsed],#diy-quickbar-dock[data-diy-settings-collapsed]{display:none!important;}
     #diy-recent-conversations{position:relative;flex:1 1 0;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;overscroll-behavior-x:contain;padding-bottom:3px;}
@@ -268,6 +270,11 @@
     #diy-quickbar-dock[data-diy-inline-tools] #diy-skill-favorites{position:relative;left:auto;bottom:auto;grid-column:1/-1;width:100%;height:150px;}
     #diy-quickbar-dock[data-diy-inline-tools] #diy-usage-box{position:relative;left:auto;top:auto;grid-column:1;}
     #diy-quickbar-dock #diy-skill-favorites[data-diy-collapsed="true"]{height:auto;}
+    #diy-quickbar-dock[data-diy-no-usage] #diy-skill-favorites{bottom:calc(100% - 51px);height:calc(var(--diy-favorites-height,230px) + 60px);}
+    #diy-quickbar-dock[data-diy-no-usage] #diy-skill-favorites[data-diy-collapsed="true"]{top:0;bottom:auto;height:auto;min-height:51px;justify-content:center;}
+    #diy-quickbar-dock[data-diy-no-usage][data-diy-inline-tools]{grid-template-columns:minmax(0,1fr) auto auto;}
+    #diy-quickbar-dock[data-diy-no-usage][data-diy-inline-tools] #diy-skill-favorites{top:auto;bottom:auto;height:150px;}
+    #diy-quickbar-dock[data-diy-no-usage][data-diy-inline-tools] #diy-skill-favorites[data-diy-collapsed="true"]{height:auto;min-height:0;}
     .diy-runtime-indicator{display:inline-block;width:7px;height:7px;border-radius:50%;background:#60a5fa;box-shadow:0 0 0 2px #60a5fa2e;flex:0 0 auto;margin-left:auto;}
     #diy-global-skills{position:fixed;z-index:2147483646;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;width:min(760px,calc(100vw - 24px));height:min(720px,calc(100vh - 40px));max-height:calc(100vh - 40px);padding:16px;border:1px solid #7778;border-radius:12px;background:var(--color-background,#202123);color:inherit;box-shadow:0 12px 36px #0005;font:12px system-ui;}
     #diy-global-skills input{min-width:0;padding:9px;border:1px solid #7775;border-radius:6px;color:inherit;background:transparent;}
@@ -281,18 +288,18 @@
     #diy-skill-notice{position:fixed;bottom:70px;right:16px;z-index:2147483647;max-width:360px;padding:8px 12px;border:1px solid #7778;border-radius:7px;background:var(--color-background,#202123);color:inherit;font:12px system-ui;pointer-events:none;}
   `;
   document.head.append(compactCSS);
-  const recentDock=document.createElement('div');recentDock.id='diy-quickbar-dock';
+  const recentDock=document.createElement('div');recentDock.id='diy-quickbar-dock';recentDock.toggleAttribute('data-diy-no-usage',!showUsageApi);
   const recentBar=document.createElement('div');recentBar.id='diy-recent-conversations';recentBar.setAttribute('aria-label',L('快捷会话'));
   const recentTrack=document.createElement('div');recentTrack.style.cssText='position:relative;height:51px';recentBar.append(recentTrack);
   const skillsButton=button('Skill',L('全局 Skill'));skillsButton.id='diy-quickbar-skills-button';skillsButton.className='diy-toolbar-button';skillsButton.setAttribute('aria-haspopup','dialog');skillsButton.setAttribute('aria-expanded','false');skillsButton.onclick=()=>skillMenuState?closeRecentMenu():openSkillMenu();
   const settingsButton=button('⚙',L('侧栏增强设置'));settingsButton.id='diy-sidebar-toggle-probe';settingsButton.className='diy-toolbar-button';settingsButton.setAttribute('aria-label',L('侧栏增强设置'));settingsButton.onclick=showSettings;
-  const usageBox=document.createElement('div');usageBox.id='diy-usage-box';usageBox.tabIndex=0;usageBox.setAttribute('role','button');
+  const usageBox=showUsageApi?document.createElement('div'):null;if(usageBox)usageBox.id='diy-usage-box';
   const favoriteRail=document.createElement('aside');favoriteRail.id='diy-skill-favorites';favoriteRail.setAttribute('aria-label',L('收藏 Skill'));
   const favoriteHeading=document.createElement('div');favoriteHeading.className='diy-favorites-heading';const favoriteTitle=document.createElement('strong');favoriteTitle.textContent=L('收藏 Skill');
   const manageFavorites=button('☆',L('管理收藏'));manageFavorites.setAttribute('aria-label',L('管理收藏'));manageFavorites.onclick=()=>openSkillMenu('all');
   const favoriteToggle=button(L('隐藏'),L('隐藏收藏 Skill'));favoriteToggle.id='diy-skill-favorites-toggle';favoriteToggle.setAttribute('aria-controls','diy-skill-favorites-list');favoriteToggle.onclick=()=>setSkillFavoritesHidden(!skillFavoritesHidden);favoriteHeading.append(favoriteTitle,manageFavorites,favoriteToggle);
   const favoriteList=document.createElement('div');favoriteList.id='diy-skill-favorites-list';favoriteList.tabIndex=0;favoriteRail.append(favoriteHeading,favoriteList);
-  recentDock.append(favoriteRail,usageBox,recentBar,skillsButton,settingsButton);
+  recentDock.append(favoriteRail);if(usageBox)recentDock.append(usageBox);recentDock.append(recentBar,skillsButton,settingsButton);
   const skillNotice=document.createElement('div');skillNotice.id='diy-skill-notice';skillNotice.setAttribute('role','status');skillNotice.hidden=true;document.body.append(skillNotice);
   let noticeTimer=null;
   function notifySkill(text){skillNotice.textContent=L(text);skillNotice.hidden=false;if(noticeTimer)clearTimeout(noticeTimer);noticeTimer=later(()=>skillNotice.hidden=true,2500);}
@@ -405,11 +412,14 @@
     usageBox.title=L('账号共享剩余额度（非现金余额）')+'\n'+entries.map(({label,quota})=>quota?L('当前额度：')+label+'\n'+L('剩余：')+Number(quota.remainingPercent).toFixed(2)+'%\n'+L('已用 ')+(100-Number(quota.remainingPercent)).toFixed(2)+'%\n'+L('重置：')+(quota.resetAt?new Date(quota.resetAt).toLocaleString():'—'):label+' · '+L('额度暂不可用')).join('\n\n')+'\n'+L('点击隐藏额度')+(data.failed?'\n'+L('刷新失败，当前为上次数据'):'\n'+L('每 60 秒刷新'));
     return true;
   }
-  usageBox.setAttribute('role','button');usageBox.tabIndex=0;
-  usageBox.onclick=()=>{usageHidden=!usageHidden;try{localStorage.setItem('diy-usage-hidden',usageHidden?'on':'off');}catch{}mountUsageBox();};
-  usageBox.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();usageBox.click();}};
+  if(usageBox){
+    usageBox.setAttribute('role','button');usageBox.tabIndex=0;
+    usageBox.onclick=()=>{usageHidden=!usageHidden;try{localStorage.setItem('diy-usage-hidden',usageHidden?'on':'off');}catch{}mountUsageBox();};
+    usageBox.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();usageBox.click();}};
+  }
   let usageRenderSignature='';
   function mountUsageBox(){
+    if(!usageBox)return;
     const data=window.__diyUsage,signature=JSON.stringify([data,usageHidden,uiLanguage]);
     if(signature===usageRenderSignature)return;usageRenderSignature=signature;
     if(usageHidden){usageBox.textContent=L(data?'额度已隐藏 · 点击显示':'额度隐藏 · 点击显示');usageBox.style.whiteSpace='normal';usageBox.title=L('点击显示额度');usageBox.setAttribute('aria-label',L('额度已隐藏，点击显示'));return;}
@@ -1389,22 +1399,26 @@
   function setAllowDismissedReturn(value){allowDismissedReturn=!!value;save('diy-dismissed-recent-return-on-update',value?'on':'off');}
   function setUiLanguagePreference(value){if(!['auto','zh','en'].includes(value))return;uiLanguagePreference=value;save(UI_LANGUAGE_KEY,value);uiLanguage=detectUiLanguage();recentRange='';favoriteSignature='';settingsButton.title=L('侧栏增强设置');settingsButton.setAttribute('aria-label',settingsButton.title);settingsFormRefresh?.();mountPanel();renderSkillMenu();}
   function showSettings(){
-    const existing=document.getElementById('diy-usage-settings');if(existing){existing.remove();settingsFormRefresh=null;return;}
-    const form=document.createElement('form');form.id='diy-usage-settings';form.style.cssText='position:fixed;right:12px;bottom:78px;z-index:2147483647;width:min(340px,calc(100vw - 24px));box-sizing:border-box;max-height:calc(100vh - 100px);overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--color-background,#202123);color:inherit;border:1px solid #7778;border-radius:8px;box-shadow:0 8px 30px #0008;font:12px system-ui;';
+    const existing=document.getElementById(settingsId);if(existing){existing.remove();settingsFormRefresh=null;return;}
+    const form=document.createElement('form');form.id=settingsId;form.style.cssText='position:fixed;right:12px;bottom:78px;z-index:2147483647;width:min(340px,calc(100vw - 24px));box-sizing:border-box;max-height:calc(100vh - 100px);overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--color-background,#202123);color:inherit;border:1px solid #7778;border-radius:8px;box-shadow:0 8px 30px #0008;font:12px system-ui;';
     const title=document.createElement('strong');title.textContent=L('侧栏增强设置');
-    const hint=document.createElement('small');hint.textContent=L('只保留快捷栏、额度、Skill 和后台恢复');hint.style.opacity='.65';form.append(title,hint);
+    const hint=document.createElement('small');hint.textContent=L(showUsageApi?'只保留快捷栏、额度、Skill 和后台恢复':'快捷会话、Skill 收藏和后台恢复');hint.style.opacity='.65';form.append(title,hint);
     function check(label,value,change){const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;';row.append(document.createTextNode(L(label)));const input=document.createElement('input');input.type='checkbox';input.checked=value;input.onchange=()=>change(input.checked);row.append(input);form.append(row);}
     check('输入框下方快捷会话栏',quickBarEnabled,setQuickBarEnabled);check('移除的会话有新任务后回到快捷栏',allowDismissedReturn,setAllowDismissedReturn);
     const language=document.createElement('select');language.setAttribute('aria-label',L('界面语言'));
     for(const [value,label]of [['auto','跟随 Codex'],['zh','简体中文'],['en','English']]){const option=document.createElement('option');option.value=value;option.textContent=L(label);language.append(option);}language.value=uiLanguagePreference;language.onchange=()=>{setUiLanguagePreference(language.value);form.remove();showSettings();};form.append(language);
-    const address=document.createElement('input');address.type='url';address.required=true;address.placeholder=L('额度接口地址');address.setAttribute('aria-label',address.placeholder);address.value=window.__diyUsageConfig?.url||'';
-    const key=document.createElement('input');key.type='password';key.autocomplete='new-password';key.placeholder=L(window.__diyUsageConfig?.configured?'额度密钥已保存，留空保持不变':'输入额度密钥');key.setAttribute('aria-label',L('额度密钥'));
-    for(const input of [language,address,key])input.style.cssText='box-sizing:border-box;min-width:0;width:100%;padding:7px;border:1px solid #7777;border-radius:5px;background:var(--color-background,#202123);color:inherit;';
-    const submit=button(L('保存额度设置'));submit.type='submit';
+    const inputStyle='box-sizing:border-box;min-width:0;width:100%;padding:7px;border:1px solid #7777;border-radius:5px;background:var(--color-background,#202123);color:inherit;';
+    language.style.cssText=inputStyle;
+    if(showUsageApi){
+      const address=document.createElement('input');address.type='url';address.required=true;address.placeholder=L('额度接口地址');address.setAttribute('aria-label',address.placeholder);address.value=window.__diyUsageConfig?.url||'';
+      const key=document.createElement('input');key.type='password';key.autocomplete='new-password';key.placeholder=L(window.__diyUsageConfig?.configured?'额度密钥已保存，留空保持不变':'输入额度密钥');key.setAttribute('aria-label',L('额度密钥'));
+      address.style.cssText=key.style.cssText=inputStyle;
+      const submit=button(L('保存额度设置'));submit.type='submit';form.append(address,key,submit);
+      form.onsubmit=event=>{event.preventDefault();try{const url=new URL(address.value);if(!['http:','https:'].includes(url.protocol))throw Error();if(!key.value.trim()&&!window.__diyUsageConfig?.configured)throw Error();window.__diyUsageConfigRequest={id:Date.now().toString(36),url:url.origin,key:key.value.trim()};key.value='';submit.disabled=true;submit.textContent=L('正在保存并刷新…');}catch{submit.textContent=L('请输入有效的 HTTP 或 HTTPS 地址。');}};
+    }
     const restore=button(L('恢复已移除或隐藏的会话'));restore.onclick=()=>{restoreDismissedQuickItems();mountPanel();};
     const close=button(L('关闭'));close.onclick=()=>{form.remove();settingsFormRefresh=null;};
-    form.append(address,key,submit,restore,close);
-    form.onsubmit=event=>{event.preventDefault();try{const url=new URL(address.value);if(!['http:','https:'].includes(url.protocol))throw Error();if(!key.value.trim()&&!window.__diyUsageConfig?.configured)throw Error();window.__diyUsageConfigRequest={id:Date.now().toString(36),url:url.origin,key:key.value.trim()};key.value='';submit.disabled=true;submit.textContent=L('正在保存并刷新…');}catch{submit.textContent=L('请输入有效的 HTTP 或 HTTPS 地址。');}};
+    form.append(restore,close);
     document.body.append(form);
   }
 
@@ -1464,7 +1478,7 @@
     if(disposed)return;disposed=true;stopPriorityStore();disposeModernActivityBridge();disposeNativeActivityBridge();nativeUnsubscribe?.();cancelRecentBottomJump();recentNavigationRequest++;
     uiObserver.disconnect();anchorResizeObserver.disconnect();if(anchorRectFrame)cancelAnimationFrame(anchorRectFrame);if(uiRefreshTimer!==null)clearTimeout(uiRefreshTimer);
     for(const id of timers)clearTimeout(id);timers.clear();for(const cleanup of cleanups)cleanup();
-    clearSkillDropHighlight();closeRecentMenu();document.getElementById('diy-usage-settings')?.remove();compactCSS.remove();recentDock.remove();skillNotice.remove();window[KEY]={version:VERSION,disposed:true};
+    clearSkillDropHighlight();closeRecentMenu();document.getElementById(settingsId)?.remove();compactCSS.remove();recentDock.remove();skillNotice.remove();window[KEY]={version:VERSION,disposed:true};
   }
   window[KEY]={version:VERSION,dispose,refreshUI:mountPanel,refreshSnapshot,setQuickBarEnabled,setAllowDismissedReturn,setUiLanguagePreference,
     get quickBarEnabled(){return quickBarEnabled;},get allowDismissedReturn(){return allowDismissedReturn;},get uiLanguage(){return uiLanguage;},get uiLanguagePreference(){return uiLanguagePreference;},get performanceStats(){return {...performanceStats};},get runtimeConnected(){return !!nativeClient;},

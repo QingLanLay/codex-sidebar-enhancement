@@ -7,22 +7,23 @@ const os = require('node:os');
 const {execFile}=require('node:child_process');
 const {createCdpPool,changedFields,parseDebugPorts,acquireWatcher,isAppTarget}=require('./watcher-runtime.cjs');
 const macPlatform=process.platform==='darwin'?require('./mac-platform.cjs'):null;
+const usageEnabled=!macPlatform;
 let usageSnapshot=null,usageFetchedAt=0,usageRefreshing=false;
-const usageConfigPath=path.join(macPlatform?macPlatform.dataDirectory():path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'CodexSidebarEnhancement'),'usage-private.json');
+const usageConfigPath=usageEnabled?path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'CodexSidebarEnhancement','usage-private.json'):null;
 let usageConfigResult=null;
-function publicUsageConfig(){try{const c=JSON.parse(fs.readFileSync(usageConfigPath,'utf8').replace(/^\uFEFF/,''));return {url:c.url,configured:!!c.key,result:usageConfigResult};}catch{return {configured:false,result:usageConfigResult};}}
+function publicUsageConfig(){if(!usageEnabled)return null;try{const c=JSON.parse(fs.readFileSync(usageConfigPath,'utf8').replace(/^\uFEFF/,''));return {url:c.url,configured:!!c.key,result:usageConfigResult};}catch{return {configured:false,result:usageConfigResult};}}
 function saveUsageConfig(request){
+  if(!usageEnabled)return;
   try{
     const url=new URL(request.url);if(!['http:','https:'].includes(url.protocol))throw Error();
     let previous={};try{previous=JSON.parse(fs.readFileSync(usageConfigPath,'utf8').replace(/^\uFEFF/,''));}catch{}
     const key=typeof request.key==='string'&&request.key.trim()?request.key.trim():previous.key;if(!key)throw Error();
     fs.mkdirSync(path.dirname(usageConfigPath),{recursive:true,mode:0o700});fs.writeFileSync(usageConfigPath,JSON.stringify({url:url.origin,key}),{encoding:'utf8',mode:0o600});
-    if(macPlatform)fs.chmodSync(usageConfigPath,0o600);
     usageFetchedAt=0;usageSnapshot=null;usageConfigResult={id:request.id,ok:true};
   }catch{usageConfigResult={id:request.id,ok:false};}
 }
 async function refreshUsage(){
-  if(usageRefreshing||(usageFetchedAt&&Date.now()-usageFetchedAt<60000))return;usageFetchedAt=Date.now();usageRefreshing=true;
+  if(!usageEnabled||usageRefreshing||(usageFetchedAt&&Date.now()-usageFetchedAt<60000))return;usageFetchedAt=Date.now();usageRefreshing=true;
   try{const file=usageConfigPath;
     if(!fs.existsSync(file)){usageSnapshot=null;return;}
     const config=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));const url=new URL('/api/summary',config.url);
@@ -47,11 +48,12 @@ async function evaluate(url,targetId){
   if(address.protocol!=='ws:'||address.hostname!=='127.0.0.1'||address.port!==String(port))throw Error('Non-local debugger rejected');
   const source=sidebarSource();
   const stored=pageSnapshots.get(targetId),previous=stored?.url===url?stored:null;
-  const fields={__diyUsage:usageSnapshot,__diyUsageConfig:publicUsageConfig()};
+  const fields=usageEnabled?{__diyUsage:usageSnapshot,__diyUsageConfig:publicUsageConfig()}:{};
   const next=changedFields(previous?.serialized||{},fields),changed=Object.keys(next.changed);
-  const state=await pool.evaluate(url,`(()=>{if(!document.body||!window.electronBridge)return {ready:false};const data=${JSON.stringify(next.changed)};Object.assign(window,data);const usage=window.__diyUsageConfig;if(usage?.result){const button=document.querySelector('#diy-usage-settings button[type="submit"]');if(button?.disabled){button.disabled=false;button.textContent=usage.result.ok?'已保存，刷新额度':'保存失败，请重试';}}const p=window.__sidebarToggleProbe;if(${changed.length}&&p&&!p.disposed){if(p.refreshSnapshot)p.refreshSnapshot(${JSON.stringify(changed)});else p.refreshUI?.();}const usageRequest=window.__diyUsageConfigRequest;delete window.__diyUsageConfigRequest;return {ready:true,version:p?.version,disposed:!!p?.disposed,usageRequest};})()`);
+  const usageUpdate=usageEnabled?`const usage=window.__diyUsageConfig;if(usage?.result){const button=document.querySelector('#diy-usage-settings button[type="submit"]');if(button?.disabled){button.disabled=false;button.textContent=usage.result.ok?'已保存，刷新额度':'保存失败，请重试';}}usageRequest=window.__diyUsageConfigRequest;`:`delete window.__diyUsage;delete window.__diyUsageConfig;`;
+  const state=await pool.evaluate(url,`(()=>{if(!document.body||!window.electronBridge)return {ready:false};const data=${JSON.stringify(next.changed)};Object.assign(window,data);let usageRequest;${usageUpdate}delete window.__diyUsageConfigRequest;const p=window.__sidebarToggleProbe;if(${changed.length}&&p&&!p.disposed){if(p.refreshSnapshot)p.refreshSnapshot(${JSON.stringify(changed)});else p.refreshUI?.();}return {ready:true,version:p?.version,disposed:!!p?.disposed,usageRequest};})()`);
   if(!state?.ready){pageSnapshots.delete(targetId);return 'not-ready';}
-  if(state.usageRequest)saveUsageConfig(state.usageRequest);
+  if(usageEnabled&&state.usageRequest)saveUsageConfig(state.usageRequest);
   const pageState={url,serialized:next.serialized};
   pageSnapshots.set(targetId,pageState);
   if(state.version!==source.version||state.disposed){
@@ -98,7 +100,7 @@ function changePort(next){if(next===port)return;port=next;pool.close();pageSnaps
         const ids=new Set(targets.map(target=>target.id));pool.prune(new Set(targets.map(target=>target.webSocketDebuggerUrl)));
         for(const id of pageSnapshots.keys())if(!ids.has(id))pageSnapshots.delete(id);
         for(const id of seen)if(!ids.has(id))seen.delete(id);
-        if(targets.length)void refreshUsage();
+        if(targets.length){if(usageEnabled)void refreshUsage();}
         else if(macPlatform)await discoverPort();
         for(const target of targets)try{
           const result=await evaluate(target.webSocketDebuggerUrl,target.id);

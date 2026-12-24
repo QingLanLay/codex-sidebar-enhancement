@@ -11,7 +11,7 @@ const { isAppTarget, createCdpPool } = require('./watcher-runtime.cjs');
 
 const label = 'com.qinglanlay.codex-sidebar-enhancement';
 const appTitle = 'Codex 侧栏增强';
-const files = ['mac-launcher.cjs', 'mac-platform.cjs', 'inject.cjs', 'watcher-runtime.cjs', 'sidebar-toggle.js', '卸载-mac.command'];
+const files = ['mac-launcher.cjs', 'mac-platform.cjs', 'inject.cjs', 'watcher-runtime.cjs', 'sidebar-toggle.js', 'gpt-gold.icns', '卸载-mac.command'];
 const launcherApp = path.join(os.homedir(), 'Applications', appTitle + '.app');
 const agentFile = path.join(os.homedir(), 'Library', 'LaunchAgents', label + '.plist');
 
@@ -46,11 +46,15 @@ function agentLoaded() {
   try { run('/bin/launchctl', ['print', service()]); return true; } catch { return false; }
 }
 
-function stopAgent() {
-  if (agentLoaded()) run('/bin/launchctl', ['bootout', service()]);
+async function stopAgent() {
+  if (!agentLoaded()) return;
+  run('/bin/launchctl', ['bootout', service()]);
+  const deadline = Date.now() + 12000;
+  while (agentLoaded() && Date.now() < deadline) await delay(200);
+  if (agentLoaded()) throw new Error('增强后台尚未停止，请稍后重试。');
 }
 
-function startAgent(app, port) {
+async function startAgent(app, port, restart = false) {
   const dir = dataDirectory();
   const contents = plist([
     pair('Label', str(label)),
@@ -63,8 +67,11 @@ function startAgent(app, port) {
     pair('StandardOutPath', str(path.join(dir, 'watcher.stdout.log'))),
     pair('StandardErrorPath', str(path.join(dir, 'watcher.stderr.log'))),
   ].join('\n'));
-  if (agentLoaded() && fs.existsSync(agentFile) && fs.readFileSync(agentFile, 'utf8') === contents) return;
-  stopAgent();
+  if (agentLoaded() && fs.existsSync(agentFile) && fs.readFileSync(agentFile, 'utf8') === contents) {
+    if (restart) run('/bin/launchctl', ['kickstart', '-k', service()]);
+    return;
+  }
+  await stopAgent();
   writeAtomic(agentFile, contents);
   run('/bin/launchctl', ['bootstrap', domain(), agentFile]);
 }
@@ -85,13 +92,22 @@ function install(app) {
     if (owner !== label) throw new Error('同名启动应用已存在，请先将它移走。');
   }
   writeAtomic(path.join(contents, 'MacOS', 'launch'), '#!/bin/sh\nexport CODEX_SIDEBAR_APP=' + shellQuote(app.bundle) + '\nexport CODEX_SIDEBAR_DATA_DIR=' + shellQuote(dir) + '\nexec ' + shellQuote(process.execPath) + ' ' + shellQuote(path.join(dir, 'mac-launcher.cjs')) + ' --launch --gui\n', 0o700);
+  const iconFile = path.join(contents, 'Resources', 'gpt-gold.icns');
+  writeAtomic(iconFile, fs.readFileSync(path.join(dir, 'gpt-gold.icns')), 0o644);
   writeAtomic(info, plist([
     pair('CFBundleIdentifier', str(label)), pair('CFBundleName', str(appTitle)), pair('CFBundleDisplayName', str(appTitle)),
-    pair('CFBundleExecutable', str('launch')), pair('CFBundlePackageType', str('APPL')), pair('CFBundleVersion', str('1')),
+    pair('CFBundleExecutable', str('launch')), pair('CFBundlePackageType', str('APPL')), pair('CFBundleVersion', str('2')),
+    pair('CFBundleIconFile', str('gpt-gold.icns')),
     pair('LSUIElement', '<true/>'),
   ].join('\n')), 0o644);
+  fs.utimesSync(launcherApp, new Date(), new Date());
+  try { run('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', launcherApp]); } catch {}
+  // Finder otherwise places legacy ICNS icons on an extra system-colored tile.
+  // Apply the same generated icon as the launcher's custom Finder icon.
+  try {
+    run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); function run(argv) { const icon = $.NSImage.alloc.initWithContentsOfFile(argv[0]); return $.NSWorkspace.sharedWorkspace.setIconForFileOptions(icon, argv[1], 0); }', iconFile, launcherApp]);
+  } catch {} // The bundle icon is available even if Finder customization fails.
   console.log('已安装：' + launcherApp);
-  console.log('请从该入口启动 Codex。首次加载需要先完全退出当前打开的普通 Codex。');
 }
 
 async function appTargets(port) {
@@ -126,7 +142,7 @@ async function launch(app) {
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     if ((await appTargets(port)).length && listMacProcesses(app).some(row => row.port === port)) {
-      startAgent(app, port);
+      await startAgent(app, port);
       console.log('Codex 增强后台已启动，调试端口 ' + port);
       return;
     }
@@ -136,7 +152,7 @@ async function launch(app) {
 }
 
 async function uninstall(app) {
-  stopAgent();
+  await stopAgent();
   if (fs.existsSync(agentFile)) fs.unlinkSync(agentFile);
   // Remove the injected UI from live pages when the debug-enabled instance is
   // still open. A normal relaunch also clears the temporary injection.
@@ -178,11 +194,15 @@ async function main() {
       break;
     case '--install': {
       const wasLoaded = agentLoaded();
-      if (wasLoaded) stopAgent();
       install(app);
       const port = listMacProcesses(app).find(row => row.port)?.port;
-      if (port && (await appTargets(port)).length) startAgent(app, port);
-      else if (wasLoaded && fs.existsSync(agentFile)) run('/bin/launchctl', ['bootstrap', domain(), agentFile]);
+      if (port && (await appTargets(port)).length) {
+        await startAgent(app, port, true);
+        console.log('正在运行的 Codex 将自动热更新。');
+      } else {
+        if (wasLoaded) run('/bin/launchctl', ['kickstart', '-k', service()]);
+        console.log('首次加载请先完全退出普通 Codex，再从增强入口启动。');
+      }
       break;
     }
     case '--launch': await launch(app); break;
