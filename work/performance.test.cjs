@@ -31,14 +31,14 @@ test('保留四项功能，后台不再读取任何聊天数据库、全量目�
 });
 test('额度每六十秒请求一次，多个页面共用一次请求',async()=>{
   let time=100000,calls=0,resolve;
-  const c=vm.createContext({Date:{now:()=>time},usageFetchedAt:0,usageRefreshing:false,usageSnapshot:null,process:{env:{LOCALAPPDATA:'x'}},path:{join:()=>''},os:{homedir:()=>''},fs:{existsSync:()=>true,readFileSync:()=>JSON.stringify({url:'http://localhost',key:'test'})},URL,AbortSignal,fetch:async()=>{calls++;await new Promise(r=>{resolve=r;});return {ok:true,json:async()=>({quotas:[]})};}});
+  const c=vm.createContext({Date:{now:()=>time},usageEnabled:true,usageFetchedAt:0,usageRefreshing:false,usageSnapshot:null,usageConfigPath:'test',process:{env:{LOCALAPPDATA:'x'}},path:{join:()=>''},os:{homedir:()=>''},fs:{existsSync:()=>true,readFileSync:()=>JSON.stringify({url:'http://localhost',key:'test'})},URL,AbortSignal,fetch:async()=>{calls++;await new Promise(r=>{resolve=r;});return {ok:true,json:async()=>({quotas:[]})};}});
   vm.runInContext(injector.slice(injector.indexOf('async function refreshUsage('),injector.indexOf('const logPath=')),c);
   const a=c.refreshUsage();await c.refreshUsage();assert.equal(calls,1);resolve();await a;time+=59999;await c.refreshUsage();assert.equal(calls,1);time++;const b=c.refreshUsage();assert.equal(calls,2);resolve();await b;
 });
-function backendEvaluator(){
+function backendEvaluator(usageEnabled=true){
   const browser=vm.createContext({document:{body:{},querySelector:()=>null}});browser.window=browser;browser.electronBridge={};browser.__refreshes=0;
   const payloads=[],text="window.__injected=(window.__injected||0)+1;window.__sidebarToggleProbe={version:'test',refreshSnapshot(){window.__refreshes++;}};";
-  const c=vm.createContext({URL,port:12345,sidebarSource:()=>({text,version:'test'}),pageSnapshots:new Map(),changedFields,usageSnapshot:{quotas:[]},publicUsageConfig:()=>({configured:false}),saveUsageConfig:()=>{},pool:{evaluate:async(url,expression)=>{payloads.push(expression);return vm.runInContext(expression,browser);}}});
+  const c=vm.createContext({URL,port:12345,usageEnabled,sidebarSource:()=>({text,version:'test'}),pageSnapshots:new Map(),changedFields,usageSnapshot:{quotas:[]},publicUsageConfig:()=>{assert(usageEnabled);return {configured:false};},saveUsageConfig:()=>assert(usageEnabled),pool:{evaluate:async(url,expression)=>{payloads.push(expression);return vm.runInContext(expression,browser);}}});
   vm.runInContext(injector.slice(injector.indexOf('async function evaluate('),injector.indexOf('let lastDiscoveryAt=')),c);
   return {c,browser,payloads,evaluate:()=>c.evaluate('ws://127.0.0.1:12345/test','page')};
 }
@@ -46,3 +46,7 @@ test('后台稳定刷新不重复注入源码和未变化的数据',async()=>{co
 test('页面重载自动恢复，额度刷新仍可单独更新',async()=>{const h=backendEvaluator();await h.evaluate();vm.runInContext('delete window.__sidebarToggleProbe;',h.browser);await h.evaluate();assert.equal(h.browser.__injected,2);h.c.usageSnapshot={quotas:[{remainingPercent:30}]};await h.evaluate();assert.equal(h.browser.__diyUsage.quotas[0].remainingPercent,30);});
 test('后台的远程调试地址限于指定本机端口',async()=>{const h=backendEvaluator();await assert.rejects(h.c.evaluate('ws://example.com:12345/test','page'),/Non-local/);await assert.rejects(h.c.evaluate('ws://127.0.0.1:12346/test','page'),/Non-local/);});
 test('失败重连和异常恢复仍然启用，不为精简主动关闭客户端',()=>{assert(injector.includes('while(!stopping)'));assert(injector.includes('await discoverPort()'));assert(injector.includes('acquireWatcher'));});
+
+test('Mac 后台清除旧额度数据，不读取或保存额度配置',async()=>{const h=backendEvaluator(false);Object.assign(h.browser,{__diyUsage:{quotas:[]},__diyUsageConfig:{configured:true},__diyUsageConfigRequest:{id:'old'}});await h.evaluate();assert.equal(h.browser.__sidebarToggleProbe.version,'test');for(const key of ['__diyUsage','__diyUsageConfig','__diyUsageConfigRequest'])assert(!(key in h.browser));});
+
+test('Mac 禁用额度后，刷新函数不访问配置文件或网络',async()=>{const c=vm.createContext({usageEnabled:false,fs:{existsSync:()=>assert.fail('unexpected config read')},fetch:()=>assert.fail('unexpected usage request')});vm.runInContext(injector.slice(injector.indexOf('async function refreshUsage('),injector.indexOf('const logPath=')),c);await c.refreshUsage();});

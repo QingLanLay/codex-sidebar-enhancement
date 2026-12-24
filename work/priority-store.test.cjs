@@ -69,12 +69,12 @@ test('新版紧凑目录：提示关闭时仍订阅有序会话，保留项目�
 
 // 26.1209: an index of thread identities, separate task details and a signal
 // graph. The notification indicators do not expose the ranked list anymore.
-function graphHarness(){
+function graphHarness(watchRanked=false){
   const session={},ranked={kind:'readable-family'},index={},catalog={},lessComplete={},listeners=new Set();
   let rows=[],writes=0,opened=0,refreshes=0;
   function activity(){return {item:'activity'};}
-  function reset(h){h.set(session,null);h.resolve({}).set(()=>new Map());}
-  function start(h,mode){h.get(ranked,mode);opened++;}
+  function reset(h){if(watchRanked)h.resolve(session).set(null);else h.set(session,null);h.resolve({}).set(()=>new Map());}
+  function start(h,mode){if(watchRanked){h.get({});h.watch(({get})=>{get(ranked,mode);opened++;});}else{h.get(ranked,mode);opened++;}}
   function syncMode(e,t){let n=e.get(session);null!=n&&n.sidebarMode!==t&&(reset(e),null!=t&&start(e,t))}
   function another(a,b){let v=a.get(session);null!=v&&v.sidebarMode!==b&&(reset(a),null!=b&&start(a,b))}
   function readAttention(get,key){
@@ -127,4 +127,11 @@ test('信号图：以原生优先项顺序为准，显示 item 的状态，结�
 test('信号图：无法唯一确定优先选择器时仅加载最近会话，不打开活动页或写入原生状态',async()=>{
   const h=graphHarness();h.mod.nativeModuleGroups[0].push(h.another);await h.c.connectPriorityStore();assert.equal(h.listeners,1);
   assert.deepEqual(Array.from(h.read().items,i=>i.nativeSection),['recent','recent']);assert.equal(h.opened,0);assert.equal(h.writes,0);h.c.stopPriorityStore();
+});
+
+test('Mac 26.1212 信号图：读取 watch 内的有序选择器，不执行真实活动页订阅或状态写入',async()=>{
+  const h=graphHarness(true);h.set([task('later','unread'),task('earlier','active')]);await h.c.connectPriorityStore();
+  assert.equal(h.listeners,2);
+  assert.deepEqual(Array.from(h.read().items,i=>[i.threadEntry.conversationId,i.attentionState,i.nativeSection]),[['later','unread','priority'],['earlier','active','priority']]);
+  assert.equal(h.opened,0);assert.equal(h.writes,0);h.c.stopPriorityStore();assert.equal(h.listeners,0);
 });

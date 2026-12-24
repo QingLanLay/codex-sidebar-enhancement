@@ -85,3 +85,15 @@ Thumbs.db
 !/work/performance.test.cjs
 !/work/卸载.ps1
 !/work/skill-visibility.test.cjs
+
+# macOS launcher, tests and distribution archive
+!/work/mac-launcher.cjs
+!/work/mac-platform.cjs
+!/work/mac-platform.test.cjs
+!/work/安装-mac.command
+!/work/卸载-mac.command
+!/work/README-macOS.md
+!/exports/Codex侧栏增强-0.4.60-macOS.zip
+!/work/gpt-gold-icon.png
+!/work/gpt-gold.icns
+!/exports/Codex侧栏增强-0.4.61-macOS.zip

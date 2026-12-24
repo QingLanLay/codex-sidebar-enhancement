@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
 const source=fs.readFileSync(__dirname+'/sidebar-toggle.js','utf8');
-function context(quotas){const c=vm.createContext({window:{__diyUsage:{quotas}},usageBox:{style:{setProperty(){} }},L:s=>s});vm.runInContext(source.slice(source.indexOf('  function selectWeeklyQuotas('),source.indexOf("  usageBox.setAttribute('role'")),c);return c;}
+function context(quotas){const c=vm.createContext({window:{__diyUsage:{quotas}},usageBox:{style:{setProperty(){} }},L:s=>s});vm.runInContext(source.slice(source.indexOf('  function selectWeeklyQuotas('),source.indexOf("  if(usageBox){",source.indexOf("  function selectWeeklyQuotas("))),c);return c;}
 test('同时显示两个周额度，按接口顺序而非余量排序',()=>{const c=context([{label:'Weekly',remainingPercent:54},{label:'Weekly',remainingPercent:35}]);c.showUsageQuota();assert.equal(c.usageBox.textContent,'week1 剩余 54%\nweek2 剩余 35%');assert(!c.usageBox.title.includes('切换'));assert(c.usageBox.title.includes('已用 46.00%'));assert(c.usageBox.title.includes('已用 65.00%'));});
 test('显式编号按 week1、week2 显示，忽略其他窗口',()=>{const c=context([{label:'Daily',remainingPercent:5},{label:'week2',remainingPercent:10},{label:'week1',remainingPercent:80}]);const entries=c.selectWeeklyQuotas(c.window.__diyUsage.quotas);assert.equal(entries[0].quota.remainingPercent,80);assert.equal(entries[1].quota.remainingPercent,10);});
 test('无效额度不导致其他周改名，0% 正常显示',()=>{for(const value of [null,undefined,'',NaN,-1,101]){const c=context([{label:'Weekly',remainingPercent:value},{label:'Weekly',remainingPercent:0}]);c.showUsageQuota();assert.equal(c.usageBox.textContent,'week1 · 额度暂不可用\nweek2 剩余 0%');}assert.equal(context([]).showUsageQuota(),false);});
